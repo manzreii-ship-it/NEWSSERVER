@@ -1,28 +1,35 @@
-INDODATA COLLECTOR V8.1 — DEPLOYMENT FIX
+INDODATA COLLECTOR V8.2 — RUNTIME SOURCE DIAGNOSTIC
 
-PENTING: Paket ini sengaja menempatkan app.py, scraper.py, database.py, dan requirements.txt langsung di ROOT ZIP agar tidak keliru memilih file utama di folder bertingkat.
+ISI ZIP INI SUDAH DIRATAKAN: app.py, scraper.py, database.py, requirements.txt,
+schema.sql dan NEWS_SOURCES.txt berada langsung di ROOT ZIP. Jangan upload folder
+pembungkus tambahan.
 
-TEMUAN PEMERIKSAAN ZIP V8 YANG DIKIRIM
-- scraper.py berisi tepat 35 entri NEWS_FEEDS.
+TEMUAN DARI ZIP V8.1 YANG DIUNGGAH
+- scraper.py di ZIP tersebut berisi 35 entri NEWS_FEEDS.
 - source_plan() membangun daftar berita dari NEWS_FEEDS.
-- app.py menampilkan len(news_plan), jadi dengan kedua file ini dipasang bersama harus tampil 35 feed.
-- Screenshot aplikasi yang hanya menampilkan 3 feed tidak berasal dari pasangan app.py + scraper.py di ZIP ini; kemungkinan deployment memakai file/folder/branch lain atau hanya sebagian file diganti.
+- Karena itu, screenshot runtime yang menyatakan 3 feed berarti Streamlit mengimpor
+  scraper.py LAIN atau deployment menunjuk repository/branch/folder yang berbeda.
+- V8.2 menampilkan path file scraper.py yang benar-benar dimuat, jumlah feed, dan
+  fingerprint SHA256 singkat untuk membantu menemukan file yang salah.
 
 PEMASANGAN
 1. Backup database Neon.
 2. Ekstrak ZIP ini.
-3. Salin SEMUA file di dalam folder hasil ekstrak langsung ke ROOT repository GitHub yang dipakai Streamlit (bukan ke subfolder baru).
-4. Pastikan app utama Streamlit adalah app.py di root repository.
-5. Pastikan scraper.py dan database.py di root juga diganti dari ZIP yang sama. Jangan campur versi.
-6. Commit dan push seluruh perubahan.
-7. Di pengaturan Streamlit, periksa repository, branch, dan Main file path; gunakan app.py (root).
-8. Restart/reboot app.
-9. Pastikan judul menunjukkan V8.1 — Deployment Fix, build V8.1-35FEED-ROOT-20261213, dan daftar sumber menampilkan 35 feed.
+3. Salin SEMUA ISI ZIP langsung ke ROOT repository GitHub yang dipakai Streamlit.
+   Jangan masukkan folder pembungkus dan jangan hanya mengganti app.py.
+4. Pastikan app.py, scraper.py, database.py, schema.sql berada berdampingan di root.
+5. Streamlit Settings > General: periksa repository dan branch yang benar.
+6. Main file path harus app.py (root), bukan file app.py di subfolder lain.
+7. Commit dan push semua file, lalu reboot app.
+8. Di aplikasi, periksa baris "Runtime scraper: ...". Path harus menunjuk scraper.py
+   yang baru dipasang dan jumlah feed harus 35.
 
 DATABASE
-- database.py dan schema.sql tetap disertakan.
-- DATABASE_URL lama tetap digunakan; jangan jalankan penghapusan tabel. Backup tetap disarankan.
-- Pertahankan Secrets secara aman. Jangan membagikan DATABASE_URL atau API key.
+- Tetap gunakan DATABASE_URL yang sudah ada.
+- Jangan hapus tabel, jangan reset checkpoint.
+- Simpan API key hanya di Streamlit Secrets; jangan kirim ke chat.
 
-CATATAN
-Paket ini memperbaiki kemasan/deployment dan menambahkan pemeriksaan agar konfigurasi 3-feed tidak terlihat seolah-olah 35-feed. Ini tidak menjamin semua endpoint RSS aktif; status koneksi hanya diketahui saat pengambilan manual. Pengambilan tetap hanya berjalan setelah tombol MULAI ditekan.
+PENGAMBILAN
+- Tetap manual: hanya berjalan setelah tombol MULAI.
+- Setiap RSS feed diperiksa bergantian; RSS adalah jendela berita terbaru, bukan arsip.
+- Feed yang tidak valid/gagal akan dicatat; jangan menganggap feed gagal sebagai habis.

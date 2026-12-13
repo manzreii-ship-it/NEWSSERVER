@@ -1,11 +1,20 @@
-import time
+import time, os, hashlib
 import streamlit as st
+import scraper
 from database import initialize, get_checkpoint, save_batch, create_job, finish_job, get_stats, log_source_event
 from scraper import source_plan, fetch_page, NEWS_FEEDS
 
-st.set_page_config(page_title='IndoData Collector V8.1', page_icon='📥', layout='wide')
-st.title('📥 IndoData Collector V8.1 — Deployment Fix')
-st.caption('BUILD: V8.1-35FEED-ROOT-20261213')
+st.set_page_config(page_title='IndoData Collector V8.2', page_icon='📥', layout='wide')
+st.title('📥 IndoData Collector V8.2 — Runtime Source Diagnostic')
+_build = 'V8.2-FLATROOT-RUNTIME-DIAG-20261213'
+_scraper_path = os.path.realpath(scraper.__file__)
+try:
+    with open(_scraper_path, 'rb') as _f:
+        _scraper_sha = hashlib.sha256(_f.read()).hexdigest()[:16]
+except Exception:
+    _scraper_sha = 'unavailable'
+st.caption(f'BUILD: {_build}')
+st.caption(f'Runtime scraper: {_scraper_path} | SHA256: {_scraper_sha}')
 st.caption('Pengambilan manual • rotasi jurnal/artikel/berita • seluruh feed berita Indonesia ditampilkan • target data unik')
 st.info('Pengambilan hanya berjalan setelah tombol MULAI ditekan. Tidak ada scheduler atau pengambilan di belakang layar.')
 
@@ -13,7 +22,9 @@ plan = source_plan()
 news_plan = [(cat, name, adapter, url) for cat, name, adapter, url in plan if cat == 'news']
 # Fail visibly rather than silently showing a stale/truncated source registry.
 if len(NEWS_FEEDS) != 35 or len(news_plan) != 35:
-    st.error(f'KONFIGURASI SUMBER TIDAK LENGKAP: scraper.py memuat {len(NEWS_FEEDS)} feed, source_plan memuat {len(news_plan)} feed berita. Seharusnya 35. Pastikan app.py dan scraper.py berasal dari paket V8.1 yang sama.')
+    st.error(f'KONFIGURASI SUMBER TIDAK LENGKAP: modul yang benar-benar dimuat dari {_scraper_path} memuat {len(NEWS_FEEDS)} feed, source_plan memuat {len(news_plan)} feed berita. Seharusnya 35. Periksa Main file path, branch, folder kerja, dan file scraper.py pada lokasi runtime di atas.')
+else:
+    st.success(f'Konfigurasi runtime valid: {len(NEWS_FEEDS)} feed berita dimuat dari modul scraper yang ditampilkan di atas.')
 
 with st.sidebar:
     st.subheader('Koneksi')
@@ -26,7 +37,7 @@ with st.sidebar:
             st.error(f'{type(e).__name__}: {e}')
 
 st.subheader(f'📰 Daftar sumber berita Indonesia ({len(news_plan)} feed)')
-st.caption('Build aktif: V8.1-35FEED-ROOT-20261213. Jika tulisan ini tidak terlihat, deployment belum memakai paket ini.')
+st.caption(f'Build aktif: {_build}. Jumlah feed di bawah berasal dari modul runtime yang benar-benar diimpor.')
 st.caption('Semua feed di bawah ini akan dicoba satu per satu setiap kali kamu menekan MULAI. Status aktual baru diketahui setelah pengujian koneksi.')
 source_rows = [{'No.': i + 1, 'Penerbit / Feed': name, 'URL feed': url, 'Kategori': 'news'} for i, (_, name, _, url) in enumerate(news_plan)]
 st.dataframe(source_rows, use_container_width=True, hide_index=True)
