@@ -115,7 +115,15 @@ def save_batch(records,source,category,batch_number,cursor,job_id,exhausted=Fals
         # RSS feeds have no universal archive pagination: preserve their item cursor
         # even when the currently visible window is exhausted. API adapters may
         # use DONE only when the provider explicitly reports end-of-pagination.
-        saved=(str(cursor) if cursor else None) if restart_when_exhausted else ('DONE' if exhausted else (str(cursor) if cursor else None))
+        # Rolling RSS feeds are not permanent archives. Once their current window
+        # is exhausted, clear the cursor so the next MANUAL run rechecks the newest
+        # window instead of leaving this source permanently marked DONE.
+        if restart_when_exhausted and exhausted:
+            saved=None
+        elif restart_when_exhausted:
+            saved=str(cursor) if cursor else None
+        else:
+            saved='DONE' if exhausted else (str(cursor) if cursor else None)
         c.execute('''INSERT INTO scraping_checkpoints(source,category,keyword,last_batch,last_cursor,updated_at)
           VALUES(%s,%s,'',%s,%s,NOW()) ON CONFLICT(source,category,keyword) DO UPDATE SET
           last_batch=EXCLUDED.last_batch,last_cursor=EXCLUDED.last_cursor,updated_at=NOW()''',(source,category,int(batch_number),saved))

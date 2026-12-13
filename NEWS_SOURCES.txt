@@ -1,6 +1,6 @@
 INDODATA COLLECTOR V8.7 — NEWS INDEX
 
-Berita diambil melalui GDELT DOC 2.0 ArtList menggunakan domainis filter. Setiap domain memiliki checkpoint terpisah.
+Berita diambil melalui Google News RSS per-domain dengan Bing News RSS sebagai cadangan. Setiap domain memiliki checkpoint terpisah. RSS adalah jendela hasil yang bergulir, bukan arsip lengkap.
 
 - ANTARA: antaranews.com
 - CNN Indonesia: cnnindonesia.com

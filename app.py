@@ -22,9 +22,9 @@ source_plan = scraper.source_plan
 fetch_page = scraper.fetch_page
 NEWS_SOURCES = scraper.NEWS_SOURCES
 
-st.set_page_config(page_title='IndoData Collector V8.7.4', page_icon='📥', layout='wide')
-st.title('📥 IndoData Collector V8.7.4 — Stable Incremental News')
-_build = 'V8.7.4-RSS-FAILOVER-20261213'
+st.set_page_config(page_title='IndoData Collector V8.7.5', page_icon='📥', layout='wide')
+st.title('📥 IndoData Collector V8.7.5 — Stable Incremental News')
+_build = 'V8.7.5-RSS-CHECKPOINT-REOPEN-20261213'
 _scraper_path = os.path.realpath(_SCRAPER_FILE)
 try:
     with open(_scraper_path, 'rb') as _f:
@@ -56,7 +56,7 @@ with st.sidebar:
 
 st.subheader(f'📰 Daftar sumber berita Indonesia ({len(news_plan)} domain)')
 st.caption(f'Build aktif: {_build}. Jumlah feed di bawah berasal dari modul runtime yang benar-benar diimpor.')
-st.caption('Berita dicari per-domain melalui Google News RSS dengan Bing News RSS sebagai cadangan. Ini menggantikan GDELT yang berulang kali gagal tersambung pada log sebelumnya. Pengambilan hanya dimulai saat tombol ditekan.')
+st.caption('Berita dicari per-domain melalui Google News RSS dengan Bing News RSS sebagai cadangan. Jika jendela feed habis, checkpoint berita dibuka kembali pada sesi manual berikutnya agar sumber yang sama bisa memeriksa berita terbaru lagi.')
 st.caption('Mode jaringan alternatif: dua penyedia RSS, timeout jaringan terbatas, kegagalan tidak menghapus checkpoint, dan tidak ada scheduler/background scraping.')
 source_rows = [{'No.': i + 1, 'Penerbit / Domain': name, 'Pencarian': 'site:' + str(url) + ' via Google News RSS / Bing News RSS', 'Kategori': 'news'} for i, (_, name, _, url) in enumerate(news_plan)]
 st.dataframe(source_rows, use_container_width=True, hide_index=True)
@@ -65,7 +65,7 @@ st.subheader('Pengaturan pengambilan')
 target_opt = st.selectbox('Target DATA BARU', [100, 500, 1000, 5000, 10000, 15000, 25000, 50000, 'Custom'], index=5)
 target = int(st.number_input('Target custom', 1, 1000000, 15000, 100)) if target_opt == 'Custom' else int(target_opt)
 batch = st.selectbox('Ukuran batch', [100, 200, 500, 1000], index=1)
-st.caption('Setiap sumber memiliki checkpoint permanen. Ukuran batch 200 berarti target 200 DATA BARU unik per sumber; sistem melewati duplikat dan mencoba halaman berikutnya sampai target tercapai atau indeks sumber tidak menyediakan hasil lagi. RSS agregator hanya menyediakan metadata/link yang berhasil diindeks, bukan jaminan 200 artikel selalu tersedia.')
+st.caption('Setiap sumber memiliki checkpoint. Untuk API jurnal/artikel, cursor permanen dilanjutkan. Untuk RSS berita, cursor dilanjutkan selama jendela feed masih dapat dibaca; setelah jendela habis, sumber dibuka kembali pada pengambilan manual berikutnya. Duplikat tetap dilewati. RSS bukan arsip lengkap dan tidak menjamin target besar tersedia.')
 
 if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True):
     keys = [(c, s) for c, s, _, _ in plan]
@@ -100,12 +100,17 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
                     while source_new < batch and total < target and source_calls < 20:
                         last, cursor = get_checkpoint(source, category)
                         if cursor == 'DONE':
-                            source_done = True
-                            break
+                            if adapter == 'news_aggregator':
+                                # Older V8.7.4 checkpoints may have permanently marked RSS DONE.
+                                # RSS is a rolling window, so re-open it on each new manual run.
+                                cursor = None
+                            else:
+                                source_done = True
+                                break
                         records, nxt, done = fetch_page(adapter, url, cursor, min(batch, batch-source_new))
                         elapsed = time.monotonic() - batch_t
                         added, dup = save_batch(records, source, category, int(last or 0) + 1, nxt, job,
-                                                exhausted=done, restart_when_exhausted=(adapter in ('rss','gdelt')))
+                                                exhausted=done, restart_when_exhausted=(adapter in ('rss','gdelt','news_aggregator')))
                         source_calls += 1
                         source_new += added
                         total += added
