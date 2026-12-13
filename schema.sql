@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS collected_data (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS doi TEXT;
+
 CREATE TABLE IF NOT EXISTS scraping_checkpoints (
     source TEXT NOT NULL,
     category TEXT NOT NULL,
@@ -17,7 +19,6 @@ CREATE TABLE IF NOT EXISTS scraping_checkpoints (
     last_batch BIGINT DEFAULT 0,
     last_cursor TEXT,
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-
     PRIMARY KEY (source, category, keyword)
 );
 
@@ -41,8 +42,5 @@ CREATE TABLE IF NOT EXISTS scraping_logs (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_collected_category
-ON collected_data(category);
-
-CREATE INDEX IF NOT EXISTS idx_collected_created
-ON collected_data(created_at);
+CREATE INDEX IF NOT EXISTS idx_collected_category ON collected_data(category);
+CREATE INDEX IF NOT EXISTS idx_collected_created ON collected_data(created_at);
