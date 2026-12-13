@@ -139,10 +139,11 @@ def filter_known_news_records(records):
                 WHERE (%s::text IS NOT NULL AND normalized_doi=%s::text)
                    OR (%s::text IS NOT NULL AND normalized_url=%s::text)
                    OR (%s::text IS NOT NULL AND rss_guid=%s::text AND rss_feed_url=%s::text)
+                   OR (category='news' AND %s::text IS NOT NULL AND title_date_key=%s::text)
+                   OR (category='news' AND %s::text <> '' AND LOWER(regexp_replace(trim(title), '\\s+', ' ', 'g'))=%s::text)
                    OR (%s::text IS NULL AND %s::text IS NULL AND %s::text IS NULL AND %s::text IS NOT NULL AND title_date_key=%s::text)
-                   OR (%s::text IS NULL AND %s::text IS NULL AND %s::text IS NULL AND %s::text IS NULL AND %s::text <> '' AND LOWER(regexp_replace(trim(title), '\\s+', ' ', 'g'))=%s::text AND category='news')
                 LIMIT 1"""
-            exists=c.execute(sql,(doi,doi,canonical,canonical,guid,guid,feed,doi,canonical,guid,td_key,td_key,doi,canonical,guid,td_key,title_key,title_key)).fetchone()
+            exists=c.execute(sql,(doi,doi,canonical,canonical,guid,guid,feed,td_key,td_key,title_key,title_key,doi,canonical,guid,td_key)).fetchone()
             if exists: known+=1
             else: fresh.append(x)
     return fresh,known
@@ -150,15 +151,17 @@ def filter_known_news_records(records):
 def save_batch(records,source,category,batch_number,cursor,job_id,exhausted=False,restart_when_exhausted=False,prechecked_duplicates=0):
     '''Atomically insert unique records and advance their permanent checkpoint.'''
     import json
-    accepted=[]; identities=set(); duplicate_in_batch=0
+    accepted=[]; identities=set(); news_titles=set(); duplicate_in_batch=0
     for x in records:
         title=re.sub(r'\s+',' ',(x.get('title') or '')).strip()
         doi=_doi(x.get('doi')); url=(x.get('url') or '').strip()
         if not title or (not doi and not url and not x.get('rss_guid') and not x.get('published_at')): continue
         identity=_record_identity(x,category)
-        if identity in identities:
+        title_identity=_norm(title) if category=='news' else ''
+        if identity in identities or (title_identity and title_identity in news_titles):
             duplicate_in_batch+=1; continue
         identities.add(identity)
+        if title_identity: news_titles.add(title_identity)
         canonical=(x.get('canonical_url') or url or '').strip() or None
         content_hash=hashlib.sha256(identity.encode()).hexdigest()
         norm_url=_url_key(canonical or url) or None
@@ -179,8 +182,10 @@ def save_batch(records,source,category,batch_number,cursor,job_id,exhausted=Fals
                 WHERE (%s::text IS NOT NULL AND normalized_doi=%s::text)
                    OR (%s::text IS NOT NULL AND normalized_url=%s::text)
                    OR (%s::text IS NOT NULL AND rss_guid=%s::text AND rss_feed_url=%s::text)
+                   OR (category='news' AND %s::text IS NOT NULL AND title_date_key=%s::text)
+                   OR (category='news' AND %s::text <> '' AND LOWER(regexp_replace(trim(title), '\\s+', ' ', 'g'))=%s::text)
                    OR (%s::text IS NULL AND %s::text IS NULL AND %s::text IS NULL AND %s::text IS NOT NULL AND title_date_key=%s::text)
-                LIMIT 1''',(norm_doi,norm_doi,norm_url,norm_url,guid,guid,feed,norm_doi,norm_url,guid,td_key,td_key)).fetchone()
+                LIMIT 1''',(norm_doi,norm_doi,norm_url,norm_url,guid,guid,feed,td_key,td_key,_norm(title),_norm(title),norm_doi,norm_url,guid,td_key,td_key)).fetchone()
             if exists:
                 duplicates+=1
                 continue

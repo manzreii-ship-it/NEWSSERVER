@@ -60,9 +60,9 @@ fetch_page = scraper.fetch_page
 NEWS_SOURCES = scraper.NEWS_SOURCES
 benchmark_news_sources = scraper.benchmark_news_sources
 
-st.set_page_config(page_title='IndoData Collector V8.9.5 RSS URL Identity Fix', page_icon='📥', layout='wide')
+st.set_page_config(page_title='IndoData Collector V8.9.7 RSS Rolling Feed + Clone Guard', page_icon='📥', layout='wide')
 st.title('📥 IndoData Collector V8.9.5 — RSS New-Only Identity Fix')
-_build = 'V8.9.5-RSS-NORMALIZED-URL-IDENTITY-20261213'
+_build = 'V8.9.7-RSS-ROLLING-FEED-CLONE-GUARD-20261213'
 _scraper_path = os.path.realpath(_SCRAPER_FILE)
 try:
     with open(_scraper_path, 'rb') as _f:
@@ -71,7 +71,7 @@ except Exception:
     _scraper_sha = 'unavailable'
 st.caption(f'BUILD: {_build}')
 st.caption(f'Runtime scraper: {_scraper_path} | SHA256: {_scraper_sha}')
-st.caption('NEWS 100% RSS/Atom • incremental collection • permanent checkpoint • manual-only')
+st.caption('NEWS 100% RSS/Atom • rolling-feed recheck • permanent checkpoint • manual-only')
 st.info('Pengambilan hanya berjalan setelah tombol MULAI ditekan. Tidak ada scheduler atau pengambilan di belakang layar.')
 
 plan = source_plan()
@@ -95,7 +95,7 @@ with st.sidebar:
 st.subheader(f'📰 Daftar sumber berita Indonesia ({len(news_plan)} domain)')
 st.caption(f'Build aktif: {_build}. Jumlah feed di bawah berasal dari modul runtime yang benar-benar diimpor.')
 st.caption('NEWS hanya memakai RSS/Atom milik penerbit. Feed dicari melalui endpoint yang dikenal dan RSS auto-discovery dari homepage. Tidak ada GDELT, Google News, Bing News, atau API pencarian berita.')
-st.caption('Saat pengambilan manual pertama, 18 RSS diuji dan satu RSS valid tercepat disimpan di Neon. Sesi berikutnya memakai RSS terpilih itu saja. Cursor tidak di-reset; hanya pagination rel=next/offset feed nyata yang diikuti. Jika penerbit tidak menyediakan halaman berikutnya, sistem berhenti pada batas feed dan melaporkannya.')
+st.caption('Saat pengambilan manual pertama, 18 RSS diuji dan satu RSS valid tercepat disimpan di Neon. Sesi berikutnya memakai RSS terpilih itu saja. Cursor permanen menyimpan watermark dan posisi pagination nyata. Karena RSS adalah rolling window, setiap klik manual berikutnya memeriksa ulang halaman terbaru untuk menemukan berita baru; database mencegah berita lama masuk ulang. Jika penerbit tidak menyediakan arsip/pagination, sistem melaporkan batas feed.')
 source_rows = [{'No.': i + 1, 'Penerbit / Domain': name, 'Feed': 'RSS/Atom publisher feed + auto-discovery', 'Kategori': 'news'} for i, (_, name, _, url) in enumerate(news_plan)]
 st.dataframe(source_rows, use_container_width=True, hide_index=True)
 

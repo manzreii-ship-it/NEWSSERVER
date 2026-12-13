@@ -1,0 +1,23 @@
+INDODATA COLLECTOR V8.9.7 — RSS ROLLING FEED RECHECK + CLONE GUARD
+
+Perbaikan berdasarkan gejala V8.9.6:
+1. Memperbaiki bug terminal: setelah satu kali scan RSS selesai, cursor cycle_complete sebelumnya membuat semua sesi manual berikutnya langsung berhenti tanpa memeriksa feed lagi.
+2. Pada klik MULAI PENGAMBILAN berikutnya, sistem sekarang membuka ulang halaman RSS terbaru (rolling window) untuk mencari berita yang baru diterbitkan.
+3. Watermark/riwayat cursor dan checkpoint permanen tetap dipertahankan. Yang diulang hanya pembacaan metadata feed terbaru, bukan insert artikel lama.
+4. Item lama tetap disaring berdasarkan DOI, URL ternormalisasi, GUID+feed, title+date, serta judul berita ternormalisasi sebagai pemeriksaan sekunder.
+5. Duplikat judul di dalam satu batch juga ditahan sebelum insert.
+6. Jurnal dan artikel ilmiah tidak diubah. Database lama tidak dihapus. Tidak ada scheduler; tetap manual.
+
+PENTING TENTANG RSS:
+RSS umumnya merupakan rolling window (misalnya hanya beberapa puluh berita terbaru), bukan arsip lengkap. Sistem perlu memeriksa ulang feed terbaru setiap kali tombol manual ditekan agar dapat menangkap berita yang baru terbit. Jika feed tidak menyediakan pagination/arsip nyata, sistem tidak dapat mengambil berita lama di luar jendela RSS. Target tetap dihitung dari insert baru unik.
+
+VALIDASI:
+- Python compile check: lulus untuk app.py, database.py, scraper.py.
+- Uji database Neon langsung: belum dilakukan karena memerlukan DATABASE_URL milik deployment.
+- Uji feed langsung: belum dilakukan di lingkungan ini.
+- Uji dua sesi penuh: perlu dilakukan setelah deploy.
+
+MIGRASI:
+- Tidak menghapus tabel/baris.
+- Tidak menghapus atau mereset checkpoint lama.
+- Tidak mengubah pilihan RSS yang sudah tersimpan di news_rss_selection.

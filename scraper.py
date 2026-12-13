@@ -136,11 +136,9 @@ def _entry_identity_fields(entry,feed_url):
     return guid,url,canonical,published
 
 def fetch_news(domain,cursor,limit):
-    """Read RSS items oldest-to-newest position within each exposed feed window.
-
-    Every visible item is inspected; duplicates do not stop scanning. Atom/RSS
-    rel=next pagination is followed page by page. A completed scan is marked in
-    the cursor, but the next MANUAL run starts at page one to discover fresh items.
+    """Scan RSS metadata; resume real pagination within a run and recheck the
+    rolling first-page window on the next manual run. DB identities prevent
+    previously stored stories from being inserted again.
     """
     import json
     from urllib.parse import urljoin
@@ -148,11 +146,17 @@ def fetch_news(domain,cursor,limit):
     if cursor and str(cursor) not in ('0','DONE'):
         try: state=json.loads(cursor) if str(cursor).startswith('{') else {}
         except Exception: state={}
-    if state.get('cycle_complete'):
-        # Permanent terminal cursor: never silently rewind to the first RSS item.
-        return [], json.dumps(state,separators=(',',':')), True
     feed_url=state.get('feed_url') or _feed_cache.get(str(domain)) or _discover_feed(domain)
     _feed_cache[str(domain)]=feed_url
+    # RSS is a rolling window, not an archive. At the start of each NEW manual
+    # run, re-read the current first page to discover newly published items.
+    # Historical rows are still protected by permanent DB identity checks.
+    # Preserve the last-seen watermark and cumulative counters; reset only the
+    # per-scan traversal position after a completed scan.
+    if state.get('cycle_complete'):
+        state.update({'page_url':feed_url,'offset':0,'visited_pages':[],
+                      'cycle_complete':False,'status':'rechecking_latest_feed',
+                      'last_scan_reopened_at':datetime.now(timezone.utc).isoformat()})
     page_url=state.get('page_url') or feed_url
     offset=max(0,int(state.get('offset') or 0))
     visited_pages=list(state.get('visited_pages') or [])
@@ -204,6 +208,8 @@ def fetch_news(domain,cursor,limit):
     elif next_link and next_link != page_url and next_link not in visited_pages:
         next_page=next_link; next_offset=0; done=False
     else:
+        # No real publisher pagination remains. Mark this scan complete; the
+        # next manual click will recheck the rolling RSS window for new stories.
         next_page=feed_url; next_offset=0; done=True
     next_state={'feed_url':feed_url,'page_url':next_page,'offset':next_offset,
                 'last_guid':last_guid,'last_url':last_url,'last_published_at':last_pub,

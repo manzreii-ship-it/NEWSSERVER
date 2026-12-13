@@ -33,3 +33,7 @@ MODE NEWS NEW-ONLY (V8.9.3)
 
 
 V8.9.4 PATCH: PostgreSQL nullable parameter typing fixed with explicit ::text casts; Streamlit Secrets are bridged to environment variables before imports; legacy RSS GUID index is non-unique to prevent migration failure. Existing data is preserved.
+
+PATCH V8.9.7:
+Jika scan RSS sudah selesai, klik MULAI PENGAMBILAN pada sesi manual berikutnya akan memeriksa ulang halaman RSS terbaru untuk mendeteksi berita baru. Item lama tidak dimasukkan ulang karena pemeriksaan identitas database. RSS rolling window bukan arsip; tanpa pagination/arsip resmi, berita di luar jendela feed tidak dapat diambil.
+Lihat CHANGELOG_V8_9_7.txt.
