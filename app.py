@@ -3,13 +3,17 @@ import streamlit as st
 from database import initialize, get_checkpoint, save_batch, create_job, finish_job, get_stats, log_source_event
 from scraper import source_plan, fetch_page, NEWS_FEEDS
 
-st.set_page_config(page_title='IndoData Collector V8', page_icon='📥', layout='wide')
-st.title('📥 IndoData Collector V8')
+st.set_page_config(page_title='IndoData Collector V8.1', page_icon='📥', layout='wide')
+st.title('📥 IndoData Collector V8.1 — Deployment Fix')
+st.caption('BUILD: V8.1-35FEED-ROOT-20261213')
 st.caption('Pengambilan manual • rotasi jurnal/artikel/berita • seluruh feed berita Indonesia ditampilkan • target data unik')
 st.info('Pengambilan hanya berjalan setelah tombol MULAI ditekan. Tidak ada scheduler atau pengambilan di belakang layar.')
 
 plan = source_plan()
 news_plan = [(cat, name, adapter, url) for cat, name, adapter, url in plan if cat == 'news']
+# Fail visibly rather than silently showing a stale/truncated source registry.
+if len(NEWS_FEEDS) != 35 or len(news_plan) != 35:
+    st.error(f'KONFIGURASI SUMBER TIDAK LENGKAP: scraper.py memuat {len(NEWS_FEEDS)} feed, source_plan memuat {len(news_plan)} feed berita. Seharusnya 35. Pastikan app.py dan scraper.py berasal dari paket V8.1 yang sama.')
 
 with st.sidebar:
     st.subheader('Koneksi')
@@ -22,6 +26,7 @@ with st.sidebar:
             st.error(f'{type(e).__name__}: {e}')
 
 st.subheader(f'📰 Daftar sumber berita Indonesia ({len(news_plan)} feed)')
+st.caption('Build aktif: V8.1-35FEED-ROOT-20261213. Jika tulisan ini tidak terlihat, deployment belum memakai paket ini.')
 st.caption('Semua feed di bawah ini akan dicoba satu per satu setiap kali kamu menekan MULAI. Status aktual baru diketahui setelah pengujian koneksi.')
 source_rows = [{'No.': i + 1, 'Penerbit / Feed': name, 'URL feed': url, 'Kategori': 'news'} for i, (_, name, _, url) in enumerate(news_plan)]
 st.dataframe(source_rows, use_container_width=True, hide_index=True)
