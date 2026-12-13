@@ -1,24 +1,31 @@
-INDODATA COLLECTOR V8.8 — HYBRID NEWS INDEX
+INDODATA COLLECTOR V8.9 — NEWS RSS ONLY
 
-Setiap domain berita memiliki checkpoint sendiri. Pengambilan berita memakai GDELT DOC API dengan watermark tanggal sebagai jalur utama, lalu Google News RSS dan Bing News RSS sebagai fallback. RSS merupakan jendela penemuan terkini, bukan arsip historis lengkap.
+NEWS menggunakan RSS/Atom milik penerbit saja. Tidak ada GDELT, Google News, Bing News, atau API pencarian berita. Sistem mencoba endpoint RSS yang dikenal lalu melakukan RSS auto-discovery melalui tag <link rel="alternate"> pada homepage penerbit.
 
-- ANTARA: antaranews.com
-- CNN Indonesia: cnnindonesia.com
-- CNBC Indonesia: cnbcindonesia.com
-- Tempo: tempo.co
-- Liputan6: liputan6.com
-- Kontan: kontan.co.id
-- Suara.com: suara.com
-- Republika: republika.co.id
-- Media Indonesia: mediaindonesia.com
-- Tribunnews: tribunnews.com
-- SINDOnews: sindonews.com
-- Okezone: okezone.com
-- Kumparan: kumparan.com
-- Mongabay Indonesia: mongabay.co.id
-- RRI: rri.co.id
-- VIVA: viva.co.id
-- VOI: voi.id
-- CNA Indonesia: cna.id
+Daftar penerbit (18 feed source keys):
+- ANTARA — antaranews.com
+- CNN Indonesia — cnnindonesia.com
+- CNBC Indonesia — cnbcindonesia.com
+- Tempo — tempo.co
+- Liputan6 — liputan6.com
+- Kontan — kontan.co.id
+- Suara.com — suara.com
+- Republika — republika.co.id
+- Media Indonesia — mediaindonesia.com
+- Tribunnews — tribunnews.com
+- SINDOnews — sindonews.com
+- Okezone — okezone.com
+- Kumparan — kumparan.com
+- Mongabay Indonesia — mongabay.co.id
+- RRI — rri.co.id
+- VIVA — viva.co.id
+- VOI — voi.id
+- CNA Indonesia — cna.id
 
-Tidak ada jaminan setiap domain memiliki 50.000 berita yang tersedia. Target menghitung hanya data baru unik yang benar-benar tersimpan. Tidak ada data yang dikarang. Pengambilan hanya berjalan setelah tombol MULAI PENGAMBILAN ditekan.
+Feed URL aktual disimpan pada checkpoint setelah berhasil ditemukan. Tidak semua penerbit tentu menyediakan RSS aktif atau pagination. Jika feed tidak memiliki rel=next, sistem hanya dapat membaca item yang tersedia di feed tersebut.
+
+Setiap feed memiliki checkpoint JSON permanen: feed URL, GUID terakhir, URL terakhir, tanggal publikasi terakhir, waktu fetch/commit, status, total tersimpan, halaman/offset, dan daftar halaman yang sudah dikunjungi dalam satu siklus. Setiap sesi manual dimulai dari halaman pertama untuk menemukan artikel baru; seluruh item yang terlihat diperiksa dan duplikat tidak menghentikan pemindaian.
+
+Duplikasi diperiksa dengan DOI, URL canonical/URL ternormalisasi, GUID + feed URL, lalu judul + tanggal sebagai fallback. Database lama tidak dihapus. Penyimpanan data dan checkpoint dilakukan dalam transaksi yang sama.
+
+Scraping hanya dimulai melalui tombol MULAI PENGAMBILAN. Tidak ada scheduler atau background scraping. Target hanya menghitung record baru yang berhasil di-insert. RSS bukan arsip historis lengkap dan tidak menjamin jumlah tertentu.

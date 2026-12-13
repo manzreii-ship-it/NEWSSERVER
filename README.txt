@@ -1,37 +1,30 @@
-INDODATA COLLECTOR V8.8 — RSS CHECKPOINT REOPEN
+INDODATA COLLECTOR V8.9 — RSS INCREMENTAL + PERMANENT CHECKPOINT
 
-Perubahan utama:
-- Mengganti pengambilan berita GDELT karena CSV V8.7.3 menunjukkan kegagalan koneksi berulang ke api.gdeltproject.org.
-- Sumber berita sekarang memakai Google News RSS per-domain (query site:domain).
-- Jika Google News RSS gagal atau tidak memberi item, sistem mencoba Bing News RSS.
-- 18 domain/penerbit tetap dipertahankan.
-- Checkpoint berita memakai identitas sumber baru (News RSS — ...); checkpoint lama GDELT tidak dihapus.
-- Data lama, tabel database, dan DATABASE_URL tetap dipertahankan.
-- Anti-duplikat database tetap aktif. Judul, URL, dan DOI yang sudah tersimpan tidak dihitung sebagai data baru.
-- Ketika jendela RSS habis, cursor RSS dikosongkan (bukan ditandai DONE permanen). Pada sesi manual berikutnya sumber yang sama memeriksa kembali jendela berita terbaru; anti-duplikat mencegah penyimpanan ulang.
-- Checkpoint API jurnal/artikel tetap permanen. Checkpoint RSS bersifat rolling-window: dilanjutkan saat jendela tersedia dan dibuka ulang setelah jendela habis.
-- Pengambilan tetap MANUAL melalui tombol MULAI PENGAMBILAN. Tidak ada scheduler, background task, Cloud Function, atau server tambahan.
+Fokus perubahan
+- NEWS 100% menggunakan RSS/Atom penerbit. GDELT, Google News, Bing News, dan API pencarian berita dihapus dari jalur NEWS.
+- Endpoint RSS dikenal dicoba lebih dahulu; jika gagal, sistem membaca homepage penerbit dan mencari tag link rel=alternate bertipe RSS/Atom/XML.
+- Setiap item RSS diproses berurutan. Duplikat tidak menghentikan pemindaian.
+- Pagination rel=next diikuti jika penerbit menyediakannya. Halaman yang berulang dideteksi agar tidak terjadi pagination loop.
+- Jika feed tidak menyediakan pagination, sistem mencatat akhir dari item yang tersedia; RSS tidak dianggap arsip lengkap.
+- Setiap feed memiliki checkpoint JSON permanen dan independen. Pada setiap sesi manual checkpoint diposisikan kembali ke halaman pertama agar item terbaru ditemukan, lalu halaman/offset disimpan saat sesi berjalan.
+- Checkpoint menyimpan feed URL, GUID terakhir, URL terakhir, tanggal publikasi terakhir, waktu fetch/commit, status, jumlah tersimpan, halaman, offset, dan halaman yang dikunjungi.
+- Anti-duplikat: DOI, URL canonical/URL ternormalisasi, GUID + feed URL, lalu judul + tanggal sebagai fallback. Unique constraint database tetap menjadi pengaman terakhir.
+- Insert data dan update checkpoint dilakukan dalam transaksi PostgreSQL yang sama.
+- Dashboard menampilkan jumlah feed, feed berhasil/gagal, item diperiksa, data baru, duplikat, feed URL, dan posisi feed.
 
-Catatan:
-- Google/Bing RSS adalah indeks berita, bukan arsip lengkap seluruh artikel. Jumlah hasil per feed dibatasi penyedia; target batch adalah target data baru, bukan jaminan.
-- RSS biasanya memberikan judul, tautan, tanggal, dan ringkasan. Sistem tidak mengunduh isi penuh artikel.
-- Jika kedua penyedia tidak dapat diakses dari hosting, log akan menampilkan kedua error sehingga masalah jaringan/hosting dapat dibedakan.
-- Karena sumber berita berganti, checkpoint baru dimulai dari feed RSS. Data yang sudah ada tetap aman dan anti-duplikat mencegah penyimpanan ulang.
+Bagian lain
+- OpenAlex Sources, OpenAlex Works, Crossref, alur rotasi, target global, dan pengambilan manual dipertahankan.
+- Tidak ada scheduler, background task, atau pengambilan otomatis.
+- DATABASE_URL tetap menggunakan database lama. Migrasi hanya menambah kolom/index; tidak menghapus tabel atau data.
 
-Pemasangan:
-1. Unduh ZIP ini dan ganti file proyek dengan isinya.
-2. Pertahankan DATABASE_URL dan secrets yang sudah ada.
-3. Deploy ulang, lalu tekan MULAI PENGAMBILAN secara manual.
+Pemasangan
+1. Backup database sebagai tindakan pencegahan.
+2. Ganti file aplikasi dengan isi ZIP ini.
+3. Pertahankan DATABASE_URL dan OPENALEX_API_KEY yang sudah ada.
+4. Deploy ulang. Saat tombol MULAI PENGAMBILAN ditekan, migrasi kolom/index aman dijalankan otomatis.
+5. Uji target kecil terlebih dahulu. Periksa feed URL dan status di dashboard.
 
-Catatan migrasi V8.8:
-- Checkpoint berita lama yang bernilai DONE dari V8.7.4 otomatis diperlakukan sebagai cursor kosong saat sumber berita dipanggil lagi.
-- Checkpoint jurnal dan artikel tidak di-reset.
-- Tidak ada tabel atau data lama yang dihapus.
-
-
-V8.8 NEWS FIX:
-- GDELT memakai watermark waktu per domain; sumber tidak diberi status DONE permanen hanya karena indeks sedang kosong.
-- Google dan Bing menyimpan cursor terpisah agar cursor dari satu provider tidak dipakai pada provider lain.
-- RSS diperlakukan sebagai fallback discovery window, bukan arsip historis.
-- Kegagalan GDELT tidak menghapus checkpoint dan akan mengaktifkan fallback RSS.
-- Target tetap menghitung hanya record baru unik yang berhasil disimpan.
+Batas teknis
+- Tidak semua domain selalu menyediakan RSS aktif. Endpoint yang dikenal dan auto-discovery dapat gagal jika penerbit mengubah feed, memblokir hosting, atau tidak lagi menyediakan RSS.
+- RSS tidak memiliki standar pagination universal. Hanya rel=next resmi yang dapat diikuti. Tanpa pagination, sistem tidak dapat mengambil arsip yang tidak ditampilkan feed.
+- Target dihitung dari data baru unik yang berhasil disimpan, bukan jumlah item diperiksa. Tidak ada jaminan target besar dapat dipenuhi dari jendela RSS.

@@ -1,7 +1,7 @@
 import time, os, hashlib, importlib.util, sys
 from pathlib import Path
 import streamlit as st
-from database import initialize, get_checkpoint, save_batch, create_job, finish_job, get_stats, log_source_event
+from database import initialize, get_checkpoint, save_batch, create_job, finish_job, get_stats, log_source_event, reset_news_checkpoints_for_manual_run
 
 # Load scraper.py explicitly from the same directory as this app. This avoids
 # accidentally importing an unrelated installed package also named "scraper".
@@ -22,9 +22,9 @@ source_plan = scraper.source_plan
 fetch_page = scraper.fetch_page
 NEWS_SOURCES = scraper.NEWS_SOURCES
 
-st.set_page_config(page_title='IndoData Collector V8.7.5', page_icon='📥', layout='wide')
-st.title('📥 IndoData Collector V8.7.5 — Stable Incremental News')
-_build = 'V8.7.5-RSS-CHECKPOINT-REOPEN-20261213'
+st.set_page_config(page_title='IndoData Collector V8.9 RSS Incremental', page_icon='📥', layout='wide')
+st.title('📥 IndoData Collector V8.9 — RSS Incremental Collector')
+_build = 'V8.9-RSS-PERMANENT-CHECKPOINT-20261213'
 _scraper_path = os.path.realpath(_SCRAPER_FILE)
 try:
     with open(_scraper_path, 'rb') as _f:
@@ -33,7 +33,7 @@ except Exception:
     _scraper_sha = 'unavailable'
 st.caption(f'BUILD: {_build}')
 st.caption(f'Runtime scraper: {_scraper_path} | SHA256: {_scraper_sha}')
-st.caption('Pengambilan manual • checkpoint permanen per sumber • rotasi jurnal/artikel/berita • target data unik')
+st.caption('NEWS 100% RSS/Atom • incremental collection • permanent checkpoint • manual-only')
 st.info('Pengambilan hanya berjalan setelah tombol MULAI ditekan. Tidak ada scheduler atau pengambilan di belakang layar.')
 
 plan = source_plan()
@@ -56,20 +56,20 @@ with st.sidebar:
 
 st.subheader(f'📰 Daftar sumber berita Indonesia ({len(news_plan)} domain)')
 st.caption(f'Build aktif: {_build}. Jumlah feed di bawah berasal dari modul runtime yang benar-benar diimpor.')
-st.caption('Berita dicari per-domain melalui GDELT dengan checkpoint rentang tanggal; Google News RSS dan Bing News RSS menjadi jalur penemuan cadangan. RSS bukan arsip historis lengkap.')
-st.caption('Mode hybrid: GDELT date-watermark + Google News RSS + Bing News RSS. Checkpoint tiap penyedia disimpan terpisah; tidak ada scheduler/background scraping.')
-source_rows = [{'No.': i + 1, 'Penerbit / Domain': name, 'Pencarian': 'GDELT date-range + Google News RSS / Bing News RSS fallback untuk site:' + str(url), 'Kategori': 'news'} for i, (_, name, _, url) in enumerate(news_plan)]
+st.caption('NEWS hanya memakai RSS/Atom milik penerbit. Feed dicari melalui endpoint yang dikenal dan RSS auto-discovery dari homepage. Tidak ada GDELT, Google News, Bing News, atau API pencarian berita.')
+st.caption('RSS tidak memiliki pagination universal. Sistem mengikuti rel=next jika disediakan penerbit; jika tidak, batas feed yang terlihat dicatat dan feed diperiksa lagi pada sesi manual berikutnya.')
+source_rows = [{'No.': i + 1, 'Penerbit / Domain': name, 'Feed': 'RSS/Atom publisher feed + auto-discovery', 'Kategori': 'news'} for i, (_, name, _, url) in enumerate(news_plan)]
 st.dataframe(source_rows, use_container_width=True, hide_index=True)
 
 st.subheader('Pengaturan pengambilan')
 target_opt = st.selectbox('Target DATA BARU', [100, 500, 1000, 5000, 10000, 15000, 25000, 50000, 'Custom'], index=5)
 target = int(st.number_input('Target custom', 1, 1000000, 15000, 100)) if target_opt == 'Custom' else int(target_opt)
 batch = st.selectbox('Ukuran batch', [100, 200, 500, 1000], index=1)
-st.caption('Setiap sumber memiliki checkpoint. Untuk API jurnal/artikel, cursor permanen dilanjutkan. Untuk berita, cursor GDELT berbasis rentang tanggal dipertahankan; RSS hanya fallback untuk menemukan item yang tersedia saat ini. Duplikat tetap dilewati. RSS bukan arsip lengkap dan tidak menjamin target besar tersedia.')
+st.caption('NEWS: setiap feed menyimpan URL RSS, GUID terakhir, URL terakhir, tanggal publikasi, waktu pemeriksaan, status, dan total tersimpan. Setiap sesi manual memindai feed dari awal untuk menemukan item baru; duplikat dilewati tanpa menghentikan pemindaian. Target menghitung hanya insert baru.')
 
 if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True):
     keys = [(c, s) for c, s, _, _ in plan]
-    statuses = {(c, s): {'Kategori': c, 'Sumber': s, 'Status': 'Menunggu', 'Diperiksa': 0, 'Baru': 0, 'Duplikat': 0, 'Detik': 0.0, 'Keterangan': ''} for c, s, _, _ in plan}
+    statuses = {(c, s): {'Kategori': c, 'Sumber': s, 'Feed URL': '', 'Posisi Feed': '', 'Terakhir diperiksa': '', 'Status': 'Menunggu', 'Diperiksa': 0, 'Baru': 0, 'Duplikat': 0, 'Detik': 0.0, 'Keterangan': ''} for c, s, _, _ in plan}
     exhausted = set()       # only exhausted for this manual run
     deferred = set()        # failed this run; retry on the next manual run
     total = dupes = failures = scanned = 0
@@ -80,6 +80,7 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
     table = st.empty()
     try:
         initialize()
+        reset_news_checkpoints_for_manual_run()
         job = create_job(target)
         while total < target and len(exhausted | deferred) < len(keys):
             did = False
@@ -97,33 +98,44 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
                     source_new = 0
                     source_done = False
                     source_calls = 0
-                    while source_new < batch and total < target and source_calls < 20:
+                    while source_new < batch and total < target and source_calls < 1000:
                         last, cursor = get_checkpoint(source, category)
                         if cursor == 'DONE':
-                            if adapter == 'news_aggregator':
-                                # Older V8.7.4 checkpoints may have permanently marked RSS DONE.
-                                # RSS is a rolling window, so re-open it on each new manual run.
-                                cursor = None
-                            else:
-                                source_done = True
-                                break
+                            source_done = True
+                            break
                         records, nxt, done = fetch_page(adapter, url, cursor, min(batch, batch-source_new))
                         elapsed = time.monotonic() - batch_t
                         added, dup = save_batch(records, source, category, int(last or 0) + 1, nxt, job,
-                                                exhausted=done, restart_when_exhausted=(adapter == 'rss'))
+                                                exhausted=done, restart_when_exhausted=False)
+                        if adapter == 'rss' and nxt and str(nxt).startswith('{'):
+                            try:
+                                import json
+                                rss_state = json.loads(nxt)
+                                row['Feed URL'] = rss_state.get('feed_url', '')
+                                row['Posisi Feed'] = ('Selesai scan' if done else f"offset {rss_state.get('offset', 0)}")
+                                row['Terakhir diperiksa'] = rss_state.get('last_fetch_at', '')
+                            except Exception:
+                                pass
                         source_calls += 1
                         source_new += added
                         total += added
                         dupes += dup
-                        scanned += len(records)
-                        row['Diperiksa'] += len(records)
+                        scanned_now = len(records)
+                        if adapter == 'rss' and nxt and str(nxt).startswith('{'):
+                            try:
+                                import json
+                                scanned_now = int(json.loads(nxt).get('last_page_scanned', len(records)))
+                            except Exception:
+                                pass
+                        scanned += scanned_now
+                        row['Diperiksa'] += scanned_now
                         row['Baru'] += added
                         row['Duplikat'] += dup
                         row['Detik'] = time.monotonic() - batch_t
                         if done:
                             source_done = True
                             break
-                        if not records:
+                        if not records and (not nxt or str(nxt) == str(cursor)):
                             break
                     if source_done:
                         exhausted.add(key)
@@ -131,8 +143,8 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
                         # Do not spin forever on empty/duplicate-only pages.
                         # Defer this source until the next user-started run.
                         deferred.add(key)
-                    row['Status'] = ('Target batch tercapai' if source_new >= batch else ('Belum ada hasil baru di indeks saat ini — checkpoint dipertahankan' if adapter=='news_aggregator' and source_new < batch else ('Habis' if source_done else 'Berhasil / batch parsial')))
-                    row['Keterangan'] = f"{row['Diperiksa']} diperiksa; {source_new} baru; {row['Duplikat']} duplikat; {source_calls} permintaan. " + (f"Target batch {batch} tercapai." if source_new>=batch else 'Sumber tidak menyediakan cukup hasil baru pada sesi ini; checkpoint dipertahankan untuk pengambilan manual berikutnya.')
+                    row['Status'] = ('Target batch tercapai' if source_new >= batch else ('Selesai memeriksa feed' if source_done else 'Berhasil / batch parsial'))
+                    row['Keterangan'] = f"{row['Diperiksa']} item diperiksa; {source_new} baru; {row['Duplikat']} duplikat; {source_calls} halaman/permintaan. " + (f"Target batch {batch} tercapai." if source_new>=batch else 'Checkpoint disimpan; batas feed yang tersedia atau batas batch sesi tercapai.')
                     log_source_event(job, source, category, 'SUCCESS' if source_new>=batch else 'PARTIAL', row['Keterangan'], int(row['Detik']*1000), row['Diperiksa'], source_new)
                 except Exception as e:
                     elapsed = time.monotonic() - batch_t
@@ -162,7 +174,21 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
             if row['Keterangan'] and row['Status'].startswith('Gagal'):
                 with st.expander(f'Detail kegagalan — {name}'):
                     st.error(row['Keterangan'])
-        st.caption(f'Total waktu {time.monotonic() - start:.1f} detik. Sumber gagal ditunda sampai sesi manual berikutnya; tidak ada pengambilan otomatis.')
+        rss_rows=[v for (cat,_),v in statuses.items() if cat=='news']
+        rss_ok=sum(1 for v in rss_rows if not v['Status'].startswith('Gagal') and v['Status']!='Menunggu')
+        rss_fail=sum(1 for v in rss_rows if v['Status'].startswith('Gagal'))
+        st.subheader('Monitoring RSS')
+        m=st.columns(6)
+        m[0].metric('Total RSS feed',len(rss_rows))
+        m[1].metric('Feed berhasil/diperiksa',rss_ok)
+        m[2].metric('Feed gagal',rss_fail)
+        m[3].metric('Item diperiksa',sum(v['Diperiksa'] for v in rss_rows))
+        m[4].metric('Artikel baru',sum(v['Baru'] for v in rss_rows))
+        m[5].metric('Duplikat dilewati',sum(v['Duplikat'] for v in rss_rows))
+        retry_names=[v['Sumber'] for v in rss_rows if v['Status'].startswith('Gagal')]
+        if retry_names:
+            st.warning('Daftar retry pada sesi manual berikutnya: '+', '.join(retry_names))
+        st.caption(f'Total waktu {time.monotonic() - start:.1f} detik. Feed gagal dicoba lagi pada sesi manual berikutnya; tidak ada pengambilan otomatis.')
     except Exception as e:
         if job:
             try:

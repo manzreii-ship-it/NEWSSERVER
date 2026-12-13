@@ -1,0 +1,30 @@
+AUDIT V8.9 — RSS INCREMENTAL + PERMANENT CHECKPOINT
+
+Yang diperiksa:
+- NEWS source plan hanya menggunakan adapter RSS.
+- Tidak ada pemanggilan GDELT, Google News, Bing News, atau API pencarian berita di jalur NEWS.
+- Feed discovery: known RSS endpoints lalu RSS/Atom auto-discovery di homepage penerbit.
+- Pembacaan item memakai offset per halaman; item duplikat tidak menghentikan loop.
+- Pagination rel=next diikuti; halaman yang berulang dideteksi untuk mencegah loop.
+- Checkpoint per feed menyimpan feed_url, last_guid, last_url, last_published_at, last_fetch_at, status, saved_count, page_url, offset, visited_pages.
+- Setiap sesi manual memulai pemindaian RSS dari halaman pertama agar artikel baru di bagian atas feed dapat ditemukan; posisi halaman disimpan sepanjang sesi.
+- Data dan checkpoint diperbarui dalam transaksi PostgreSQL yang sama.
+- Unique content_hash dan unique (rss_feed_url, rss_guid) menjadi pengaman duplikasi.
+- Target dihitung dari jumlah INSERT yang berhasil, bukan item yang diperiksa.
+- Kegagalan feed ditampilkan dan dicoba lagi pada sesi manual berikutnya.
+- Tidak ada scheduler/background scraping.
+
+Tes yang dijalankan di lingkungan lokal:
+1. py_compile untuk scraper.py, database.py, app.py: PASS.
+2. Uji RSS mock: pembacaan item per-offset, penyelesaian scan, dan restart sesi manual: PASS.
+3. Uji RSS mock pagination rel=next: PASS.
+
+Belum dapat diverifikasi dari lingkungan ini:
+- Ketersediaan live RSS endpoint dari 18 penerbit.
+- Koneksi ke database Neon pengguna dan hasil migrasi pada database tersebut.
+- Jumlah artikel baru yang benar-benar disediakan setiap feed.
+
+Batasan:
+- RSS tidak memiliki pagination universal. Hanya rel=next yang diumumkan feed yang dapat diikuti.
+- Jika penerbit hanya menampilkan satu jendela item tanpa pagination, scraper tidak dapat mengambil arsip yang tidak disediakan RSS.
+- URL feed aktual akan ditampilkan dan disimpan setelah feed berhasil ditemukan.

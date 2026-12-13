@@ -25,6 +25,9 @@ def _clean(s): return BeautifulSoup(s or '','html.parser').get_text(' ',strip=Tr
 def _date(v):
     if not v:return None
     try:
+        if hasattr(v, 'tm_year'):
+            import calendar
+            return datetime.fromtimestamp(calendar.timegm(v), timezone.utc)
         d=email.utils.parsedate_to_datetime(v); return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
     except Exception:
         try:
@@ -35,216 +38,181 @@ def _rec(title,url,desc='',published=None,doi=None):
     if not title or (not url and not doi):return None
     return {'title':title,'url':url or 'https://doi.org/'+doi,'description':(desc or '').strip(),'published_at':published,'doi':doi}
 
-# GDELT DOC 2.0 is used as a paginated news index instead of repeatedly
-# rereading rolling RSS windows. Each publisher/domain has its own cursor.
-# The API returns metadata and links, not full article text.
+# NEWS uses publisher RSS/Atom feeds only. Domain is retained as the source key;
+# feed URL is discovered and stored in the permanent checkpoint.
 NEWS_SOURCES=[
-    ('ANTARA','antaranews.com'),
-    ('CNN Indonesia','cnnindonesia.com'),
-    ('CNBC Indonesia','cnbcindonesia.com'),
-    ('Tempo','tempo.co'),
-    ('Liputan6','liputan6.com'),
-    ('Kontan','kontan.co.id'),
-    ('Suara.com','suara.com'),
-    ('Republika','republika.co.id'),
-    ('Media Indonesia','mediaindonesia.com'),
-    ('Tribunnews','tribunnews.com'),
-    ('SINDOnews','sindonews.com'),
-    ('Okezone','okezone.com'),
-    ('Kumparan','kumparan.com'),
-    ('Mongabay Indonesia','mongabay.co.id'),
-    ('RRI','rri.co.id'),
-    ('VIVA','viva.co.id'),
-    ('VOI','voi.id'),
-    ('CNA Indonesia','cna.id'),
+    ('ANTARA','antaranews.com'),('CNN Indonesia','cnnindonesia.com'),
+    ('CNBC Indonesia','cnbcindonesia.com'),('Tempo','tempo.co'),
+    ('Liputan6','liputan6.com'),('Kontan','kontan.co.id'),
+    ('Suara.com','suara.com'),('Republika','republika.co.id'),
+    ('Media Indonesia','mediaindonesia.com'),('Tribunnews','tribunnews.com'),
+    ('SINDOnews','sindonews.com'),('Okezone','okezone.com'),
+    ('Kumparan','kumparan.com'),('Mongabay Indonesia','mongabay.co.id'),
+    ('RRI','rri.co.id'),('VIVA','viva.co.id'),('VOI','voi.id'),('CNA Indonesia','cna.id'),
 ]
-_GDELT_ENDPOINT='https://api.gdeltproject.org/api/v2/doc/doc'
 
-def _gdelt_request(domain,start_dt,end_dt):
-    """One bounded GDELT request without an artificial per-domain sleep.
+# Known publisher feed endpoints are tried first. RSS auto-discovery on the
+# publisher homepage is the fallback. No search/index APIs are used for news.
+RSS_CANDIDATES={
+ 'antaranews.com':['https://www.antaranews.com/rss/terkini'],
+ 'cnnindonesia.com':['https://www.cnnindonesia.com/rss'],
+ 'cnbcindonesia.com':['https://www.cnbcindonesia.com/news/rss'],
+ 'tempo.co':['https://rss.tempo.co/terkini'],
+ 'liputan6.com':['https://www.liputan6.com/rss'],
+ 'kontan.co.id':['https://www.kontan.co.id/rss'],
+ 'suara.com':['https://www.suara.com/rss'],
+ 'republika.co.id':['https://www.republika.co.id/rss'],
+ 'mediaindonesia.com':['https://mediaindonesia.com/rss'],
+ 'tribunnews.com':['https://www.tribunnews.com/rss'],
+ 'sindonews.com':['https://www.sindonews.com/rss'],
+ 'okezone.com':['https://news.okezone.com/feed'],
+ 'kumparan.com':['https://kumparan.com/rss'],
+ 'mongabay.co.id':['https://www.mongabay.co.id/feed/'],
+ 'rri.co.id':['https://rri.co.id/rss'],
+ 'viva.co.id':['https://www.viva.co.id/rss'],
+ 'voi.id':['https://voi.id/rss'],
+ 'cna.id':['https://www.cna.id/rss'],
+}
 
-    A failed/limited response raises an error; callers must retain the previous
-    checkpoint and report the source as deferred, never as permanently exhausted.
-    """
-    params={'query':f'domainis:{domain}','mode':'ArtList','format':'json',
-            'maxrecords':250,'sort':'DateAsc','startdatetime':start_dt,'enddatetime':end_dt}
-    try:
-        response=SESSION.get(_GDELT_ENDPOINT,params=params,headers=HEADERS,timeout=(3,9))
-    except requests.RequestException as e:
-        raise RuntimeError(f'Koneksi GDELT {domain}: {type(e).__name__}: {str(e)[:180]}') from e
-    if response.status_code==429:
-        raise RuntimeError('GDELT HTTP 429: rate limit. Checkpoint tidak dimajukan; sumber dicoba pada sesi manual berikutnya.')
-    if response.status_code>=400:
-        raise RuntimeError(f'GDELT HTTP {response.status_code} untuk {domain}: {response.text[:180]}')
-    try:
-        payload=response.json()
-    except Exception as e:
-        raise RuntimeError(f'GDELT mengembalikan respons non-JSON untuk {domain}: {(response.text or "")[:160]}') from e
-    if not isinstance(payload,dict):
-        raise RuntimeError(f'Format respons GDELT tidak dikenali untuk {domain}.')
-    if payload.get('error') or payload.get('message'):
-        message=str(payload.get('error') or payload.get('message'))
-        if 'error' in message.lower() or 'limit' in message.lower():
-            raise RuntimeError(f'GDELT menolak query {domain}: {message[:180]}')
-    return payload.get('articles',[]) or []
+_feed_cache={}
+def _is_feed(parsed,response):
+    content_type=(response.headers.get('Content-Type') or '').lower()
+    body=(response.text or '').lstrip().lower()[:1000]
+    return bool(parsed.entries) or any(x in content_type for x in ('rss','atom','xml')) or body.startswith(('<?xml','<rss','<feed','<rdf:rdf'))
 
-def _gdelt_date(value):
-    if not value:return None
-    try:return datetime.strptime(value,'%Y%m%dT%H%M%SZ').replace(tzinfo=timezone.utc)
-    except Exception:return _date(value)
+def _discover_feed(domain):
+    domain=str(domain).strip()
+    if domain.startswith(('http://','https://')):
+        candidates=[domain]
+        host=urlparse(domain).netloc
+        homepage=f'https://{host}/'
+    else:
+        candidates=list(RSS_CANDIDATES.get(domain,[]))
+        homepage='https://www.'+domain+'/'
+    errors=[]
+    for candidate in candidates:
+        try:
+            response=_get(candidate); parsed=feedparser.parse(response.content)
+            if _is_feed(parsed,response): return response.url or candidate
+            errors.append(candidate+' bukan feed RSS/Atom')
+        except Exception as exc: errors.append(candidate+': '+str(exc)[:100])
+    # Discover <link rel="alternate" type="application/rss+xml|atom+xml">.
+    homepages=[homepage]
+    if not str(domain).startswith(('http://','https://')):
+        homepages.append('https://'+domain+'/')
+    for home in homepages:
+        try:
+            response=_get(home)
+            soup=BeautifulSoup(response.text or '', 'html.parser')
+            links=[]
+            for tag in soup.find_all('link'):
+                rel=[str(x).lower() for x in (tag.get('rel') or [])]
+                typ=(tag.get('type') or '').lower()
+                href=tag.get('href')
+                if href and 'alternate' in rel and ('rss' in typ or 'atom' in typ or 'xml' in typ):
+                    from urllib.parse import urljoin
+                    links.append(urljoin(response.url or home,href))
+            for candidate in links:
+                try:
+                    test=_get(candidate); parsed=feedparser.parse(test.content)
+                    if _is_feed(parsed,test): return test.url or candidate
+                except Exception as exc: errors.append(candidate+': '+str(exc)[:100])
+        except Exception as exc: errors.append('homepage discovery '+home+': '+str(exc)[:120])
+    raise RuntimeError('RSS feed tidak ditemukan untuk '+domain+'. '+ ' | '.join(errors[:4]))
 
-def fetch_gdelt(domain,cursor,limit):
-    """Incremental GDELT date-window reader.
+def _entry_identity_fields(entry,feed_url):
+    guid=str(entry.get('id') or entry.get('guid') or '').strip()
+    links=entry.get('links') or []
+    canonical=''
+    for link in links:
+        rel=str(link.get('rel') or '').lower()
+        typ=str(link.get('type') or '').lower()
+        if rel=='canonical' or (rel=='alternate' and 'html' in typ):
+            canonical=str(link.get('href') or '').strip()
+            if canonical: break
+    link=str(entry.get('link') or '').strip()
+    url=canonical or link or (guid if guid.startswith(('http://','https://')) else '')
+    published=_date(entry.get('published') or entry.get('updated') or entry.get('created') or entry.get('published_parsed') or entry.get('updated_parsed'))
+    return guid,url,canonical,published
 
-    Unlike rolling RSS, this stores a per-domain time watermark and does not
-    mark the source permanently DONE when the current index edge is reached.
-    Empty windows keep the watermark unchanged so a later manual run can retry.
+def fetch_news(domain,cursor,limit):
+    """Read RSS items oldest-to-newest position within each exposed feed window.
+
+    Every visible item is inspected; duplicates do not stop scanning. Atom/RSS
+    rel=next pagination is followed page by page. A completed scan is marked in
+    the cursor, but the next MANUAL run starts at page one to discover fresh items.
     """
     import json
-    now=datetime.now(timezone.utc)
+    from urllib.parse import urljoin
     state={}
     if cursor and str(cursor) not in ('0','DONE'):
         try: state=json.loads(cursor) if str(cursor).startswith('{') else {}
         except Exception: state={}
-    start_dt=state.get('gdelt_start_datetime') or state.get('start_datetime') or (now-timedelta(days=89)).strftime('%Y%m%d%H%M%S')
-    earliest=(now-timedelta(days=89)).strftime('%Y%m%d%H%M%S')
-    if start_dt < earliest: start_dt=earliest
-    end_dt=now.strftime('%Y%m%d%H%M%S')
-    pending=list(state.get('gdelt_pending') or state.get('pending') or [])
-    out=[]; calls=0; wanted=max(1,int(limit))
-    while len(out)<wanted and calls<4:
-        if pending:
-            take=min(wanted-len(out),len(pending)); out.extend(pending[:take]); pending=pending[take:]
-            if len(out)>=wanted: break
-        else:
-            articles=_gdelt_request(domain,start_dt,end_dt); calls+=1
-            if not articles: break
-            mapped=[]; newest=None
-            for item in articles:
-                dt=_gdelt_date(item.get('seendate') or item.get('date'))
-                if dt and (newest is None or dt>newest): newest=dt
-                x=_rec(item.get('title'),item.get('url'),item.get('source') or '',dt)
-                if x:
-                    if dt: x['published_at']=dt.isoformat()
-                    mapped.append(x)
-            if newest:
-                start_dt=(newest+timedelta(seconds=1)).strftime('%Y%m%d%H%M%S')
-            pending.extend(mapped)
-            if not pending: break
-            if len(articles)<250:
-                take=min(wanted-len(out),len(pending)); out.extend(pending[:take]); pending=pending[take:]
-                break
-    next_state={'gdelt_start_datetime':start_dt,'gdelt_pending':pending}
-    # Never report permanent exhaustion: GDELT is a rolling index and can gain records later.
-    return out,json.dumps(next_state,separators=(',',':')),False
-
-def fetch_news(url,cursor,limit):
-    """Continue through the currently exposed RSS window using a per-feed cursor.
-
-    RSS has no universal archive pagination. We therefore remember the last
-    successfully processed item link/date and continue after it while it remains
-    in the publisher's feed window. If it has rolled out, fall back to dates
-    older than the saved watermark. We never reset the cursor to the feed start.
-    """
-    import json
-    response=_get(url)
-    feed=feedparser.parse(response.content)
-    entries=list(getattr(feed,'entries',[]) or [])
-    if getattr(feed,'bozo',False) and not entries:
-        raise RuntimeError('RSS tidak valid/tidak bisa diparse: '+str(feed.bozo_exception)[:220])
+    if state.get('cycle_complete'):
+        state['page_url']=state.get('feed_url')
+        state['offset']=0
+        state['cycle_complete']=False
+        state['status']='scanning'
+    feed_url=state.get('feed_url') or _feed_cache.get(str(domain)) or _discover_feed(domain)
+    _feed_cache[str(domain)]=feed_url
+    page_url=state.get('page_url') or feed_url
+    offset=max(0,int(state.get('offset') or 0))
+    visited_pages=list(state.get('visited_pages') or [])
+    if offset == 0 and page_url in visited_pages:
+        state.update({'feed_url':feed_url,'page_url':feed_url,'offset':0,'cycle_complete':True,'status':'pagination_cycle_detected',
+                      'last_fetch_at':datetime.now(timezone.utc).isoformat()})
+        return [],json.dumps(state,separators=(',',':')),True
+    if offset == 0:
+        visited_pages.append(page_url)
+    response=_get(page_url)
+    parsed=feedparser.parse(response.content)
+    entries=list(getattr(parsed,'entries',[]) or [])
+    if getattr(parsed,'bozo',False) and not entries:
+        raise RuntimeError('RSS tidak valid/tidak bisa diparse: '+str(parsed.bozo_exception)[:220])
     if not entries:
         body=(response.text or '').lower()
-        if '<html' in body or '<!doctype html' in body:
-            raise RuntimeError('Endpoint mengembalikan HTML, bukan RSS/XML.')
-        if not any(tag in body for tag in ('<rss','<feed','<rdf:rdf')):
-            raise RuntimeError('Respons kosong atau bukan dokumen RSS/Atom yang dikenali.')
-        return [],cursor,True
+        if '<html' in body or '<!doctype html' in body or not _is_feed(parsed,response):
+            raise RuntimeError('Endpoint tidak mengembalikan RSS/XML yang valid.')
+        next_state={'feed_url':feed_url,'page_url':page_url,'offset':0,'last_guid':state.get('last_guid'),
+                    'last_url':state.get('last_url'),'last_published_at':state.get('last_published_at'),
+                    'last_fetch_at':datetime.now(timezone.utc).isoformat(),'status':'empty','saved_count':int(state.get('saved_count') or 0),
+                    'cycle_complete':True}
+        return [],json.dumps(next_state,separators=(',',':')),True
 
-    state={}
-    if cursor and str(cursor) not in ('0','DONE'):
-        try: state=json.loads(cursor) if str(cursor).startswith('{') else {'last_link':str(cursor)}
-        except Exception: state={'last_link':str(cursor)}
-    last_link=state.get('last_link'); last_date=state.get('last_date')
-    start_at=0
-    if last_link:
-        found=next((i for i,e in enumerate(entries) if (e.get('link') or e.get('id') or '').strip()==last_link),None)
-        if found is not None:
-            start_at=found+1
-        elif last_date:
-            # Saved item rolled out of the feed window. Collect newly visible
-            # items newer than the saved timestamp; DB deduplication protects overlap.
-            newer=[]
-            for e in entries:
-                dt=_date(e.get('published') or e.get('updated') or e.get('created'))
-                if dt and dt.isoformat() > last_date: newer.append(e)
-            entries=newer
-            start_at=0
-        else:
-            # Without dates or a stable cursor link, safe pagination is impossible.
-            return [],cursor,True
+    take=max(1,int(limit)); selected=entries[offset:offset+take]
+    out=[]; last_guid=state.get('last_guid'); last_url=state.get('last_url'); last_pub=state.get('last_published_at')
+    for entry in selected:
+        guid,url,canonical,published=_entry_identity_fields(entry,feed_url)
+        title=(entry.get('title') or '').strip()
+        description=_clean(entry.get('summary') or entry.get('description') or '')
+        doi=str(entry.get('doi') or '').strip() or None
+        rec=_rec(title,url or (guid if guid.startswith(('http://','https://')) else ''),description,published,doi)
+        if not rec and title and (guid or published):
+            rec={'title':title,'url':'','description':description,'published_at':published,'doi':doi}
+        if not rec: continue
+        rec.update({'rss_guid':guid or None,'rss_feed_url':feed_url,'canonical_url':canonical or url or None})
+        out.append(rec)
+        if guid: last_guid=guid
+        if url: last_url=url
+        if published: last_pub=published.isoformat()
 
-    selected=entries[start_at:start_at+max(1,int(limit))]
-    out=[]; final_link=last_link; final_date=last_date
-    for e in selected:
-        link=(e.get('link') or e.get('id') or '').strip()
-        dt=_date(e.get('published') or e.get('updated') or e.get('created'))
-        x=_rec(e.get('title'),link,_clean(e.get('summary') or e.get('description') or e.get('content',[{}])[0].get('value','')),dt)
-        if x:
-            out.append(x)
-            if link: final_link=link
-            if dt: final_date=dt.isoformat()
-    next_cursor=json.dumps({'last_link':final_link,'last_date':final_date},separators=(',',':')) if (final_link or final_date) else cursor
-    # True means this publisher's currently visible window has no more items.
-    done=(start_at+len(selected) >= len(entries))
-    return out,next_cursor,done
-
-
-def fetch_news_aggregator(domain,cursor,limit):
-    """Hybrid per-domain news collection: GDELT date cursor + RSS fallbacks.
-
-    GDELT is attempted first because it supports bounded date queries. Google
-    News RSS and Bing News RSS are fallback discovery windows, not archives.
-    Provider cursors are stored independently to prevent one provider's link
-    from being incorrectly applied to another provider.
-    """
-    import json
-    from urllib.parse import quote
-    state={}
-    if cursor and str(cursor) not in ('0','DONE'):
-        try: state=json.loads(cursor) if str(cursor).startswith('{') else {}
-        except Exception: state={}
-    errors=[]
-
-    # Primary: date-watermarked GDELT. A failure does not erase its cursor.
-    try:
-        gdelt_cursor=json.dumps({'gdelt_start_datetime':state.get('gdelt_start_datetime') or state.get('start_datetime'),
-                                 'gdelt_pending':state.get('gdelt_pending') or state.get('pending') or []},separators=(',',':'))
-        records,gcur,_=fetch_gdelt(domain,gdelt_cursor,limit)
-        try: gs=json.loads(gcur)
-        except Exception: gs={}
-        state.update(gs)
-        if records:
-            return records,json.dumps(state,separators=(',',':')),False
-    except Exception as exc:
-        errors.append(f'GDELT: {type(exc).__name__}: {str(exc)[:160]}')
-
-    # Fallback discovery windows. RSS cannot provide a reliable historical archive.
-    query=quote(f'site:{domain}',safe=':')
-    feeds=[('google',f'https://news.google.com/rss/search?q={query}&hl=id&gl=ID&ceid=ID:id'),
-           ('bing',f'https://www.bing.com/news/search?q={query}&format=rss&setlang=id-ID')]
-    for provider,feed_url in feeds:
-        try:
-            provider_cursor=state.get(provider+'_cursor')
-            records,next_cursor,_=fetch_news(feed_url,provider_cursor,limit)
-            state[provider+'_cursor']=next_cursor
-            if records:
-                return records,json.dumps(state,separators=(',',':')),False
-        except Exception as exc:
-            errors.append(f'{provider.upper()} RSS: {type(exc).__name__}: {str(exc)[:160]}')
-    if errors and not state.get('gdelt_start_datetime'):
-        raise RuntimeError('Semua jalur berita gagal. '+' | '.join(errors))
-    # No records is not DONE: retry on the next user-started session.
-    return [],json.dumps(state,separators=(',',':')),False
+    new_offset=offset+len(selected)
+    next_link=None
+    for link in (getattr(parsed,'feed',{}) or {}).get('links',[]) or []:
+        if str(link.get('rel') or '').lower()=='next' and link.get('href'):
+            next_link=urljoin(response.url or page_url,link['href']); break
+    if new_offset < len(entries):
+        next_page=page_url; next_offset=new_offset; done=False
+    elif next_link and next_link != page_url and next_link not in visited_pages:
+        next_page=next_link; next_offset=0; done=False
+    else:
+        next_page=feed_url; next_offset=0; done=True
+    next_state={'feed_url':feed_url,'page_url':next_page,'offset':next_offset,
+                'last_guid':last_guid,'last_url':last_url,'last_published_at':last_pub,
+                'last_fetch_at':datetime.now(timezone.utc).isoformat(),'status':'cycle_complete' if done else 'scanning',
+                'saved_count':int(state.get('saved_count') or 0),'cycle_complete':done,
+                'visited_pages':[] if done else visited_pages,'last_page_scanned':len(selected)}
+    return out,json.dumps(next_state,separators=(',',':')),done
 
 def fetch_openalex(adapter,cursor,limit):
     key=os.getenv('OPENALEX_API_KEY','').strip().strip('"').strip("'")
@@ -303,10 +271,8 @@ def fetch_crossref(cursor,limit):
     return out,nxt,(not items or len(items)<rows or not nxt)
 
 def source_plan():
-    return [('journals','OpenAlex Sources','openalex_sources',None),('articles','OpenAlex Works','openalex_works',None),('articles','Crossref','crossref',None)]+[('news','News RSS — '+name,'news_aggregator',domain) for name,domain in NEWS_SOURCES]
+    return [('journals','OpenAlex Sources','openalex_sources',None),('articles','OpenAlex Works','openalex_works',None),('articles','Crossref','crossref',None)]+[('news','News RSS — '+name,'rss',domain) for name,domain in NEWS_SOURCES]
 def fetch_page(adapter,url,cursor,limit):
-    if adapter=='gdelt':return fetch_gdelt(url,cursor,limit)
-    if adapter=='news_aggregator':return fetch_news_aggregator(url,cursor,limit)
     if adapter=='rss':return fetch_news(url,cursor,limit)
     if adapter in ('openalex_sources','openalex_works'):return fetch_openalex(adapter,cursor,limit)
     if adapter=='crossref':return fetch_crossref(cursor,limit)
