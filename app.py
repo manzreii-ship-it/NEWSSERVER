@@ -1,13 +1,31 @@
-import time, os, hashlib
+import time, os, hashlib, importlib.util, sys
+from pathlib import Path
 import streamlit as st
-import scraper
 from database import initialize, get_checkpoint, save_batch, create_job, finish_job, get_stats, log_source_event
-from scraper import source_plan, fetch_page, NEWS_SOURCES
+
+# Load scraper.py explicitly from the same directory as this app. This avoids
+# accidentally importing an unrelated installed package also named "scraper".
+_APP_DIR = Path(__file__).resolve().parent
+_SCRAPER_FILE = _APP_DIR / "scraper.py"
+if not _SCRAPER_FILE.is_file():
+    raise ImportError(f"File scraper.py tidak ditemukan di folder aplikasi: {_SCRAPER_FILE}. Pastikan app.py dan scraper.py berada dalam folder yang sama.")
+_spec = importlib.util.spec_from_file_location("indodata_local_scraper", _SCRAPER_FILE)
+if _spec is None or _spec.loader is None:
+    raise ImportError(f"Tidak dapat memuat modul scraper lokal: {_SCRAPER_FILE}")
+scraper = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = scraper
+_spec.loader.exec_module(scraper)
+for _required in ("source_plan", "fetch_page", "NEWS_SOURCES"):
+    if not hasattr(scraper, _required):
+        raise ImportError(f"scraper.py yang dimuat dari {_SCRAPER_FILE} tidak memiliki fungsi/variabel {_required}. Pastikan file app.py dan scraper.py berasal dari rilis yang sama.")
+source_plan = scraper.source_plan
+fetch_page = scraper.fetch_page
+NEWS_SOURCES = scraper.NEWS_SOURCES
 
 st.set_page_config(page_title='IndoData Collector V8.7', page_icon='📥', layout='wide')
 st.title('📥 IndoData Collector V8.7 — True Incremental Scraper')
 _build = 'V8.7-GDELT-NEWS-INCREMENTAL-20261213'
-_scraper_path = os.path.realpath(scraper.__file__)
+_scraper_path = os.path.realpath(_SCRAPER_FILE)
 try:
     with open(_scraper_path, 'rb') as _f:
         _scraper_sha = hashlib.sha256(_f.read()).hexdigest()[:16]
