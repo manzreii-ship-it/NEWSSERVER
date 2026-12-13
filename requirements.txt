@@ -1,6 +1,7 @@
 streamlit
 psycopg[binary]
 python-dotenv
-requests
 feedparser
+requests
 pandas
+beautifulsoup4
