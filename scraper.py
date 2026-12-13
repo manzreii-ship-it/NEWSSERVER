@@ -101,28 +101,39 @@ def fetch_news(url,cursor,limit):
 def fetch_openalex(adapter,cursor,limit):
     key=os.getenv('OPENALEX_API_KEY','').strip().strip('"').strip("'")
     if not key: raise RuntimeError('OPENALEX_API_KEY belum tersedia di Streamlit Secrets.')
-    params={'api_key':key,'per-page':min(max(int(limit),1),100),'cursor':cursor or '*'}
-    if adapter=='openalex_works':
-        params.update({'filter':'type:article|review','select':'id,doi,title,publication_date,primary_location,authorships'})
-        endpoint='https://api.openalex.org/works'
-    else:
-        params.update({'filter':'type:journal','select':'id,display_name,homepage_url,host_organization_name,works_count,issn_l'})
-        endpoint='https://api.openalex.org/sources'
-    payload=_get(endpoint,params).json(); out=[]
-    for it in payload.get('results',[]):
+    endpoint='https://api.openalex.org/works' if adapter=='openalex_works' else 'https://api.openalex.org/sources'
+    page_size=100  # OpenAlex maximum per-page
+    wanted=max(1,int(limit))
+    next_cursor=cursor or '*'
+    out=[]
+    exhausted=False
+    # A UI batch of 200 therefore requests two OpenAlex pages in one source turn.
+    for _ in range((wanted + page_size - 1)//page_size):
+        params={'api_key':key,'per-page':min(page_size,wanted-len(out)),'cursor':next_cursor}
         if adapter=='openalex_works':
-            doi=it.get('doi'); loc=it.get('primary_location') or {}; landing=loc.get('landing_page_url') or it.get('id')
-            authors=[a.get('author',{}).get('display_name','') for a in (it.get('authorships') or [])[:5]]
-            journal=(loc.get('source') or {}).get('display_name') or ''
-            desc=('Jurnal: '+journal+'. ' if journal else '')+('Penulis: '+', '.join(a for a in authors if a) if authors else '')
-            x=_rec(it.get('title'),landing,desc,it.get('publication_date'),doi)
+            params.update({'filter':'type:article|review','select':'id,doi,title,publication_date,primary_location,authorships'})
         else:
-            desc='Penerbit: '+(it.get('host_organization_name') or 'Tidak diketahui')
-            if it.get('issn_l'):desc+='; ISSN: '+it['issn_l']
-            x=_rec(it.get('display_name'),it.get('homepage_url') or it.get('id'),desc)
-        if x:out.append(x)
-    meta=payload.get('meta') or {}; nxt=meta.get('next_cursor')
-    return out,nxt,(not payload.get('results') or not nxt)
+            params.update({'filter':'type:journal','select':'id,display_name,homepage_url,host_organization_name,works_count,issn_l'})
+        payload=_get(endpoint,params).json()
+        results=payload.get('results',[]) or []
+        for it in results:
+            if adapter=='openalex_works':
+                doi=it.get('doi'); loc=it.get('primary_location') or {}; landing=loc.get('landing_page_url') or it.get('id')
+                authors=[a.get('author',{}).get('display_name','') for a in (it.get('authorships') or [])[:5]]
+                journal=(loc.get('source') or {}).get('display_name') or ''
+                desc=('Jurnal: '+journal+'. ' if journal else '')+('Penulis: '+', '.join(a for a in authors if a) if authors else '')
+                x=_rec(it.get('title'),landing,desc,it.get('publication_date'),doi)
+            else:
+                desc='Penerbit: '+(it.get('host_organization_name') or 'Tidak diketahui')
+                if it.get('issn_l'): desc+='; ISSN: '+it['issn_l']
+                x=_rec(it.get('display_name'),it.get('homepage_url') or it.get('id'),desc)
+            if x: out.append(x)
+        meta=payload.get('meta') or {}
+        next_cursor=meta.get('next_cursor')
+        if not results or not next_cursor or len(results)<params['per-page']:
+            exhausted=True
+            break
+    return out,next_cursor,(exhausted or not out or not next_cursor)
 
 def fetch_crossref(cursor,limit):
     rows=min(max(int(limit),100),1000)

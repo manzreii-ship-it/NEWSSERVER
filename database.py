@@ -71,23 +71,20 @@ def save_batch(records,source,category,batch_number,cursor,job_id,exhausted=Fals
     duplicates=max(0,len(records)-len(rows))
     with connect() as c:
         hashes=[r[6] for r in rows]; dois=[_doi(r[7]) for r in rows if r[7]]
-        urls=[_url(r[1]) for r in rows if r[1]]; titles=[r[0].lower() for r in rows]
-        existing_h=set(); existing_d=set(); existing_u=set(); existing_t=set()
+        urls=[_url(r[1]) for r in rows if r[1]]
+        existing_h=set(); existing_d=set(); existing_u=set()
         if hashes: existing_h={r['content_hash'] for r in c.execute('SELECT content_hash FROM collected_data WHERE content_hash=ANY(%s)',(hashes,)).fetchall()}
         if dois: existing_d={_doi(r['doi']) for r in c.execute('SELECT doi FROM collected_data WHERE LOWER(doi)=ANY(%s)',([d.lower() for d in dois],)).fetchall()}
         if urls:
             raw_urls=[r[1].strip().lower() for r in rows if r[1]]
             candidates=c.execute('SELECT url FROM collected_data WHERE LOWER(url)=ANY(%s)',(raw_urls,)).fetchall()
             existing_u={_url(r['url']) for r in candidates}
-        if titles:
-            existing_t={re.sub(r'\s+',' ',r['title'].strip().lower()) for r in c.execute('SELECT title FROM collected_data WHERE category=%s AND LOWER(title)=ANY(%s)',(category,titles)).fetchall()}
         ready=[]
         for r in rows:
-            title_key=re.sub(r'\s+',' ',r[0].strip().lower())
-            if r[6] in existing_h or (r[7] and _doi(r[7]) in existing_d) or (r[1] and _url(r[1]) in existing_u) or title_key in existing_t:
+            if r[6] in existing_h or (r[7] and _doi(r[7]) in existing_d) or (r[1] and _url(r[1]) in existing_u):
                 duplicates+=1
             else:
-                ready.append(r); existing_h.add(r[6]); existing_t.add(title_key)
+                ready.append(r); existing_h.add(r[6])
                 if r[7]: existing_d.add(_doi(r[7]))
                 if r[1]: existing_u.add(_url(r[1]))
         if ready:

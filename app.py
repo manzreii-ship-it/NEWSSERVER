@@ -4,9 +4,9 @@ import scraper
 from database import initialize, get_checkpoint, save_batch, create_job, finish_job, get_stats, log_source_event
 from scraper import source_plan, fetch_page, NEWS_FEEDS
 
-st.set_page_config(page_title='IndoData Collector V8.4', page_icon='📥', layout='wide')
-st.title('📥 IndoData Collector V8.4 — 32 Feed News')
-_build = 'V8.4-DEDUP-RSS-RETRY-20261213'
+st.set_page_config(page_title='IndoData Collector V8.5', page_icon='📥', layout='wide')
+st.title('📥 IndoData Collector V8.5 — 32 Feed News')
+_build = 'V8.5-BATCH200-URLDOI-DEDUP-20261213'
 _scraper_path = os.path.realpath(scraper.__file__)
 try:
     with open(_scraper_path, 'rb') as _f:
@@ -45,8 +45,8 @@ st.dataframe(source_rows, use_container_width=True, hide_index=True)
 st.subheader('Pengaturan pengambilan')
 target_opt = st.selectbox('Target DATA BARU', [100, 500, 1000, 5000, 10000, 15000, 25000, 50000, 'Custom'], index=5)
 target = int(st.number_input('Target custom', 1, 1000000, 15000, 100)) if target_opt == 'Custom' else int(target_opt)
-batch = st.selectbox('Ukuran batch', [100, 250, 500, 1000], index=3)
-st.caption('Hanya data unik yang berhasil disimpan dihitung. Duplikat tidak menambah progres. Feed RSS biasanya hanya menyediakan berita terbaru, bukan arsip penuh.')
+batch = st.selectbox('Ukuran batch', [100, 200, 500, 1000], index=1)
+st.caption('Ukuran batch 200 berarti hingga 200 kandidat per sumber pada setiap putaran. OpenAlex mengambil 2 halaman API (maks. 100/halaman); jumlah RSS mengikuti isi feed. Hanya data unik yang berhasil disimpan dihitung.')
 
 if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True):
     keys = [(c, s) for c, s, _, _ in plan]
