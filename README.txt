@@ -1,22 +1,28 @@
-INDODATA COLLECTOR V8
+INDODATA COLLECTOR V8.1 — DEPLOYMENT FIX
 
-PENTING: V8 menampilkan inventaris semua feed berita Indonesia yang ada di scraper.py (35 feed pada paket ini) di halaman utama sebelum pengambilan. Dengan demikian, feed baru tidak tersembunyi di balik tabel status.
+PENTING: Paket ini sengaja menempatkan app.py, scraper.py, database.py, dan requirements.txt langsung di ROOT ZIP agar tidak keliru memilih file utama di folder bertingkat.
 
-PEMASANGAN STREAMLIT
-1. Backup database Neon terlebih dahulu.
-2. Ganti SELURUH file aplikasi lama dengan SELURUH isi folder IndoData_Collector_V8. Jangan hanya mengganti app.py atau mencampur file V6/V7.
-3. Pastikan app utama yang dipilih Streamlit adalah app.py di folder ini.
-4. Pertahankan DATABASE_URL yang benar di Streamlit Secrets.
-5. OPENALEX_API_KEY harus berupa key baru yang valid; jangan menaruh key di source code atau mengirimkannya lewat chat.
-6. Commit/push seluruh file dan tunggu deployment selesai. Pastikan judul halaman berubah menjadi IndoData Collector V8.
-7. Buka halaman. Sebelum mulai, harus terlihat judul "Daftar sumber berita Indonesia (35 feed)" beserta daftar feed.
-8. Tes target 100 dahulu. Baca status tiap feed; RSS bisa gagal atau tidak menyediakan arsip lama.
+TEMUAN PEMERIKSAAN ZIP V8 YANG DIKIRIM
+- scraper.py berisi tepat 35 entri NEWS_FEEDS.
+- source_plan() membangun daftar berita dari NEWS_FEEDS.
+- app.py menampilkan len(news_plan), jadi dengan kedua file ini dipasang bersama harus tampil 35 feed.
+- Screenshot aplikasi yang hanya menampilkan 3 feed tidak berasal dari pasangan app.py + scraper.py di ZIP ini; kemungkinan deployment memakai file/folder/branch lain atau hanya sebagian file diganti.
+
+PEMASANGAN
+1. Backup database Neon.
+2. Ekstrak ZIP ini.
+3. Salin SEMUA file di dalam folder hasil ekstrak langsung ke ROOT repository GitHub yang dipakai Streamlit (bukan ke subfolder baru).
+4. Pastikan app utama Streamlit adalah app.py di root repository.
+5. Pastikan scraper.py dan database.py di root juga diganti dari ZIP yang sama. Jangan campur versi.
+6. Commit dan push seluruh perubahan.
+7. Di pengaturan Streamlit, periksa repository, branch, dan Main file path; gunakan app.py (root).
+8. Restart/reboot app.
+9. Pastikan judul menunjukkan V8.1 — Deployment Fix, build V8.1-35FEED-ROOT-20261213, dan daftar sumber menampilkan 35 feed.
 
 DATABASE
-Database lama dan tabel checkpoint tetap dipakai. initialize() menjalankan migrasi aman dengan CREATE/ALTER IF NOT EXISTS. Tetap lakukan backup sebelum deployment.
-
-KONTROL
-Pengambilan hanya dimulai ketika tombol MULAI ditekan. Tidak ada scheduler, background collection, atau pengambilan otomatis.
+- database.py dan schema.sql tetap disertakan.
+- DATABASE_URL lama tetap digunakan; jangan jalankan penghapusan tabel. Backup tetap disarankan.
+- Pertahankan Secrets secara aman. Jangan membagikan DATABASE_URL atau API key.
 
 CATATAN
-Keberadaan feed di daftar bukan jaminan endpoint sedang aktif. V8 menampilkannya agar seluruh feed terlihat dan bisa dilaporkan saat diuji. Target hanya menghitung baris unik yang benar-benar berhasil disimpan.
+Paket ini memperbaiki kemasan/deployment dan menambahkan pemeriksaan agar konfigurasi 3-feed tidak terlihat seolah-olah 35-feed. Ini tidak menjamin semua endpoint RSS aktif; status koneksi hanya diketahui saat pengambilan manual. Pengambilan tetap hanya berjalan setelah tombol MULAI ditekan.
