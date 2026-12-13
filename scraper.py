@@ -59,33 +59,33 @@ NEWS_SOURCES=[
     ('CNA Indonesia','cna.id'),
 ]
 _GDELT_ENDPOINT='https://api.gdeltproject.org/api/v2/doc/doc'
-_GDELT_LAST_CALL=0.0
 
 def _gdelt_request(domain,start_dt,end_dt):
-    """Fast, bounded GDELT request: one request, short timeout, no long retry chain.
+    """One bounded GDELT request without an artificial per-domain sleep.
 
-    GDELT is rate-limited, so requests are spaced. A failed request is reported
-    immediately and the checkpoint is left unchanged for the next manual run.
+    A failed/limited response raises an error; callers must retain the previous
+    checkpoint and report the source as deferred, never as permanently exhausted.
     """
-    import time
-    global _GDELT_LAST_CALL
     params={'query':f'domainis:{domain}','mode':'ArtList','format':'json',
             'maxrecords':250,'sort':'DateAsc','startdatetime':start_dt,'enddatetime':end_dt}
-    wait=max(0.0,5.2-(time.monotonic()-_GDELT_LAST_CALL))
-    if wait: time.sleep(wait)
     try:
-        response=SESSION.get(_GDELT_ENDPOINT,params=params,headers=HEADERS,timeout=(4,12))
-        _GDELT_LAST_CALL=time.monotonic()
+        response=SESSION.get(_GDELT_ENDPOINT,params=params,headers=HEADERS,timeout=(3,9))
     except requests.RequestException as e:
-        _GDELT_LAST_CALL=time.monotonic()
-        raise RuntimeError(f'Koneksi GDELT lambat/gagal: {type(e).__name__}: {str(e)[:180]}') from e
+        raise RuntimeError(f'Koneksi GDELT {domain}: {type(e).__name__}: {str(e)[:180]}') from e
     if response.status_code==429:
-        raise RuntimeError('GDELT HTTP 429: batas permintaan tercapai. Checkpoint tidak dimajukan; coba lagi pada pengambilan manual berikutnya.')
+        raise RuntimeError('GDELT HTTP 429: rate limit. Checkpoint tidak dimajukan; sumber dicoba pada sesi manual berikutnya.')
     if response.status_code>=400:
-        raise RuntimeError(f'GDELT HTTP {response.status_code}: {response.text[:200]}')
-    try: payload=response.json()
-    except Exception as e: raise RuntimeError('GDELT tidak mengembalikan JSON ArtList yang valid.') from e
-    if not isinstance(payload,dict): raise RuntimeError('Format JSON GDELT tidak dikenali.')
+        raise RuntimeError(f'GDELT HTTP {response.status_code} untuk {domain}: {response.text[:180]}')
+    try:
+        payload=response.json()
+    except Exception as e:
+        raise RuntimeError(f'GDELT mengembalikan respons non-JSON untuk {domain}: {(response.text or "")[:160]}') from e
+    if not isinstance(payload,dict):
+        raise RuntimeError(f'Format respons GDELT tidak dikenali untuk {domain}.')
+    if payload.get('error') or payload.get('message'):
+        message=str(payload.get('error') or payload.get('message'))
+        if 'error' in message.lower() or 'limit' in message.lower():
+            raise RuntimeError(f'GDELT menolak query {domain}: {message[:180]}')
     return payload.get('articles',[]) or []
 
 def _gdelt_date(value):
@@ -124,7 +124,7 @@ def fetch_gdelt(domain,cursor,limit):
         else:
             articles=_gdelt_request(domain,start_dt,end_dt); calls+=1
             if not articles:
-                no_more=True; break
+                no_more=False; break
             mapped=[]; newest=None
             for item in articles:
                 title=(item.get('title') or '').strip()
@@ -138,7 +138,7 @@ def fetch_gdelt(domain,cursor,limit):
             if newest:
                 start_dt=(newest+timedelta(seconds=1)).strftime('%Y%m%d%H%M%S')
             elif not mapped:
-                no_more=True; break
+                no_more=False; break
             pending.extend(mapped)
             if not pending:
                 no_more=True; break

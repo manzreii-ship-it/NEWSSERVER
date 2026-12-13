@@ -58,10 +58,15 @@ def create_job(target):
 def save_batch(records,source,category,batch_number,cursor,job_id,exhausted=False,restart_when_exhausted=False):
     # Save unique records without deleting existing data or resetting unrelated checkpoints.
     unique={}
+    seen_news_titles=set()
     for x in records:
         title=re.sub(r'\s+',' ',(x.get('title') or '')).strip()
         doi=_doi(x.get('doi')); url=(x.get('url') or '').strip()
         if not title or (not doi and not url): continue
+        normalized_title=_norm(title)
+        if category == 'news' and normalized_title in seen_news_titles:
+            continue
+        if category == 'news': seen_news_titles.add(normalized_title)
         canonical_url=_url(url)
         identity='doi:'+doi if doi else ('url:'+canonical_url if canonical_url else 'title:'+_norm(title))
         content_hash=hashlib.sha256(identity.encode()).hexdigest()
@@ -72,7 +77,12 @@ def save_batch(records,source,category,batch_number,cursor,job_id,exhausted=Fals
     with connect() as c:
         hashes=[r[6] for r in rows]; dois=[_doi(r[7]) for r in rows if r[7]]
         urls=[_url(r[1]) for r in rows if r[1]]
-        existing_h=set(); existing_d=set(); existing_u=set()
+        existing_h=set(); existing_d=set(); existing_u=set(); existing_titles=set()
+        if category == 'news' and rows:
+            title_values=list({_norm(r[0]) for r in rows})
+            existing_titles={_norm(r['title']) for r in c.execute(
+                'SELECT title FROM collected_data WHERE category=%s AND LOWER(title)=ANY(%s)',
+                (category,title_values)).fetchall()}
         if hashes: existing_h={r['content_hash'] for r in c.execute('SELECT content_hash FROM collected_data WHERE content_hash=ANY(%s)',(hashes,)).fetchall()}
         if dois: existing_d={_doi(r['doi']) for r in c.execute('SELECT doi FROM collected_data WHERE LOWER(doi)=ANY(%s)',([d.lower() for d in dois],)).fetchall()}
         if urls:
@@ -89,12 +99,14 @@ def save_batch(records,source,category,batch_number,cursor,job_id,exhausted=Fals
             existing_u={_url(r['url']) for r in candidates}
         ready=[]
         for r in rows:
-            if r[6] in existing_h or (r[7] and _doi(r[7]) in existing_d) or (r[1] and _url(r[1]) in existing_u):
+            title_key=_norm(r[0])
+            if r[6] in existing_h or (r[7] and _doi(r[7]) in existing_d) or (r[1] and _url(r[1]) in existing_u) or (category == 'news' and title_key in existing_titles):
                 duplicates+=1
             else:
                 ready.append(r); existing_h.add(r[6])
                 if r[7]: existing_d.add(_doi(r[7]))
                 if r[1]: existing_u.add(_url(r[1]))
+                if category == 'news': existing_titles.add(title_key)
         if ready:
             with c.cursor() as cur:
                 cur.executemany('INSERT INTO collected_data(title,url,description,category,source,published_at,content_hash,doi) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING',ready)

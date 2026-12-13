@@ -22,9 +22,9 @@ source_plan = scraper.source_plan
 fetch_page = scraper.fetch_page
 NEWS_SOURCES = scraper.NEWS_SOURCES
 
-st.set_page_config(page_title='IndoData Collector V8.7', page_icon='📥', layout='wide')
-st.title('📥 IndoData Collector V8.7.2 — Fast News Incremental')
-_build = 'V8.7.2-GDELT-FAST-NEWS-20261213'
+st.set_page_config(page_title='IndoData Collector V8.7.3', page_icon='📥', layout='wide')
+st.title('📥 IndoData Collector V8.7.3 — Stable Incremental News')
+_build = 'V8.7.3-GDELT-STABLE-INCREMENTAL-20261213'
 _scraper_path = os.path.realpath(_SCRAPER_FILE)
 try:
     with open(_scraper_path, 'rb') as _f:
@@ -57,7 +57,7 @@ with st.sidebar:
 st.subheader(f'📰 Daftar sumber berita Indonesia ({len(news_plan)} domain)')
 st.caption(f'Build aktif: {_build}. Jumlah feed di bawah berasal dari modul runtime yang benar-benar diimpor.')
 st.caption('Berita dicari melalui GDELT per-domain dengan checkpoint mandiri. Pengambilan hanya dimulai saat tombol ditekan; API membatasi hasil maksimum 250 per permintaan dan dapat membatasi laju permintaan.')
-st.caption('Mode respons cepat: timeout berita dibatasi 12 detik, tanpa rantai retry panjang; maksimal 3 permintaan GDELT per sumber per sesi agar aplikasi tidak tertahan berulang kali.')
+st.caption('Mode stabil: tanpa jeda buatan antar-domain, timeout GDELT dibatasi, kegagalan tidak menghapus checkpoint dan tidak dianggap sumber habis.')
 source_rows = [{'No.': i + 1, 'Penerbit / Domain': name, 'Pencarian': 'GDELT domainis:' + str(url), 'Kategori': 'news'} for i, (_, name, _, url) in enumerate(news_plan)]
 st.dataframe(source_rows, use_container_width=True, hide_index=True)
 
@@ -70,7 +70,8 @@ st.caption('Setiap sumber memiliki checkpoint permanen. Ukuran batch 200 berarti
 if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True):
     keys = [(c, s) for c, s, _, _ in plan]
     statuses = {(c, s): {'Kategori': c, 'Sumber': s, 'Status': 'Menunggu', 'Diperiksa': 0, 'Baru': 0, 'Duplikat': 0, 'Detik': 0.0, 'Keterangan': ''} for c, s, _, _ in plan}
-    exhausted = set()
+    exhausted = set()       # only exhausted for this manual run
+    deferred = set()        # failed this run; retry on the next manual run
     total = dupes = failures = scanned = 0
     start = time.monotonic()
     job = None
@@ -80,11 +81,11 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
     try:
         initialize()
         job = create_job(target)
-        while total < target and len(exhausted) < len(keys):
+        while total < target and len(exhausted | deferred) < len(keys):
             did = False
             for category, source, adapter, url in plan:
                 key = (category, source)
-                if key in exhausted or total >= target:
+                if key in exhausted or key in deferred or total >= target:
                     continue
                 did = True
                 row = statuses[key]
@@ -96,7 +97,7 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
                     source_new = 0
                     source_done = False
                     source_calls = 0
-                    while source_new < batch and total < target and source_calls < (3 if adapter == 'gdelt' else 20):
+                    while source_new < batch and total < target and source_calls < (5 if adapter == 'gdelt' else 20):
                         last, cursor = get_checkpoint(source, category)
                         if cursor == 'DONE':
                             source_done = True
@@ -121,15 +122,19 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
                             break
                     if source_done:
                         exhausted.add(key)
-                    row['Status'] = ('200 data baru tercapai' if source_new >= batch else ('Tidak ada hasil baru pada jendela saat ini' if source_done and adapter=='gdelt' else ('Habis' if source_done else 'Berhasil / batch parsial')))
+                    elif source_new < batch:
+                        # Do not spin forever on empty/duplicate-only pages.
+                        # Defer this source until the next user-started run.
+                        deferred.add(key)
+                    row['Status'] = ('Target batch tercapai' if source_new >= batch else ('Jendela saat ini kosong/parsial — coba sesi berikutnya' if adapter=='gdelt' and source_new < batch else ('Habis' if source_done else 'Berhasil / batch parsial')))
                     row['Keterangan'] = f"{row['Diperiksa']} diperiksa; {source_new} baru; {row['Duplikat']} duplikat; {source_calls} permintaan. " + (f"Target batch {batch} tercapai." if source_new>=batch else 'Sumber tidak menyediakan cukup hasil baru pada sesi ini; checkpoint dipertahankan untuk pengambilan manual berikutnya.')
                     log_source_event(job, source, category, 'SUCCESS' if source_new>=batch else 'PARTIAL', row['Keterangan'], int(row['Detik']*1000), row['Diperiksa'], source_new)
                 except Exception as e:
                     elapsed = time.monotonic() - batch_t
                     failures += 1
-                    exhausted.add(key)
+                    deferred.add(key)
                     row['Detik'] += elapsed
-                    row['Status'] = 'Gagal setelah percobaan ulang'
+                    row['Status'] = 'Gagal sementara — coba sesi berikutnya'
                     row['Keterangan'] = f'{type(e).__name__}: {str(e)[:600]}'
                     try:
                         log_source_event(job, source, category, 'FAILED', row['Keterangan'], int(elapsed * 1000), row['Diperiksa'], row['Baru'])
@@ -149,10 +154,10 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
         st.subheader('Laporan akhir per sumber')
         st.dataframe(list(statuses.values()), use_container_width=True, hide_index=True)
         for (category, name), row in statuses.items():
-            if row['Keterangan'] and row['Status'] == 'Gagal / dilewati':
+            if row['Keterangan'] and row['Status'].startswith('Gagal'):
                 with st.expander(f'Detail kegagalan — {name}'):
                     st.error(row['Keterangan'])
-        st.caption(f'Total waktu {time.monotonic() - start:.1f} detik. Tidak ada pengambilan lanjutan otomatis.')
+        st.caption(f'Total waktu {time.monotonic() - start:.1f} detik. Sumber gagal ditunda sampai sesi manual berikutnya; tidak ada pengambilan otomatis.')
     except Exception as e:
         if job:
             try:
