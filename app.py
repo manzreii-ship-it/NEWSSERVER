@@ -4,9 +4,9 @@ import scraper
 from database import initialize, get_checkpoint, save_batch, create_job, finish_job, get_stats, log_source_event
 from scraper import source_plan, fetch_page, NEWS_FEEDS
 
-st.set_page_config(page_title='IndoData Collector V8.2', page_icon='📥', layout='wide')
-st.title('📥 IndoData Collector V8.2 — Runtime Source Diagnostic')
-_build = 'V8.2-FLATROOT-RUNTIME-DIAG-20261213'
+st.set_page_config(page_title='IndoData Collector V8.3', page_icon='📥', layout='wide')
+st.title('📥 IndoData Collector V8.3 — 32 Feed News')
+_build = 'V8.3-32FEED-REMOVE-EXHAUSTED-ANTARA-20261213'
 _scraper_path = os.path.realpath(scraper.__file__)
 try:
     with open(_scraper_path, 'rb') as _f:
@@ -21,8 +21,8 @@ st.info('Pengambilan hanya berjalan setelah tombol MULAI ditekan. Tidak ada sche
 plan = source_plan()
 news_plan = [(cat, name, adapter, url) for cat, name, adapter, url in plan if cat == 'news']
 # Fail visibly rather than silently showing a stale/truncated source registry.
-if len(NEWS_FEEDS) != 35 or len(news_plan) != 35:
-    st.error(f'KONFIGURASI SUMBER TIDAK LENGKAP: modul yang benar-benar dimuat dari {_scraper_path} memuat {len(NEWS_FEEDS)} feed, source_plan memuat {len(news_plan)} feed berita. Seharusnya 35. Periksa Main file path, branch, folder kerja, dan file scraper.py pada lokasi runtime di atas.')
+if len(NEWS_FEEDS) != 32 or len(news_plan) != 32:
+    st.error(f'KONFIGURASI SUMBER TIDAK LENGKAP: modul yang benar-benar dimuat dari {_scraper_path} memuat {len(NEWS_FEEDS)} feed, source_plan memuat {len(news_plan)} feed berita. Seharusnya 32 setelah 3 feed ANTARA bermasalah dihapus. Periksa Main file path, branch, folder kerja, dan file scraper.py pada lokasi runtime di atas.')
 else:
     st.success(f'Konfigurasi runtime valid: {len(NEWS_FEEDS)} feed berita dimuat dari modul scraper yang ditampilkan di atas.')
 

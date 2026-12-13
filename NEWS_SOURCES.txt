@@ -1,3 +1,7 @@
+INDODATA COLLECTOR V8.3 — 32 FEED BERITA INDONESIA
+
+Tiga feed ANTARA yang sebelumnya selalu berstatus Habis dihapus: ANTARA Terkini, ANTARA Ekonomi, dan ANTARA Tekno. Feed lain dipertahankan.
+
 INDODATA COLLECTOR V7 — DAFTAR FEED BERITA INDONESIA
 
 Semua feed di bawah dicoba saat pengguna menekan MULAI PENGAMBILAN.

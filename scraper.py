@@ -39,16 +39,13 @@ def _rec(title,url,desc='',published=None,doi=None):
 # per manual run; RSS is a rolling recent-items window, not a complete archive.
 NEWS_FEEDS=[
     # ANTARA official feeds
-    ('ANTARA Terkini','https://www.antaranews.com/rss/terkini.xml'),
     ('ANTARA Top News','https://www.antaranews.com/rss/top-news.xml'),
     ('ANTARA Politik','https://www.antaranews.com/rss/politik.xml'),
     ('ANTARA Hukum','https://www.antaranews.com/rss/hukum.xml'),
-    ('ANTARA Ekonomi','https://www.antaranews.com/rss/ekonomi.xml'),
     ('ANTARA Finansial','https://www.antaranews.com/rss/ekonomi-finansial.xml'),
     ('ANTARA Metro','https://www.antaranews.com/rss/metro.xml'),
     ('ANTARA Dunia','https://www.antaranews.com/rss/dunia.xml'),
     ('ANTARA Olahraga','https://www.antaranews.com/rss/olahraga.xml'),
-    ('ANTARA Tekno','https://www.antaranews.com/rss/tekno.xml'),
     # National Indonesian news publishers
     ('CNN Indonesia Umum','https://www.cnnindonesia.com/rss'),
     ('CNN Indonesia Nasional','https://www.cnnindonesia.com/nasional/rss'),
