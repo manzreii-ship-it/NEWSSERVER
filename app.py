@@ -4,9 +4,9 @@ import scraper
 from database import initialize, get_checkpoint, save_batch, create_job, finish_job, get_stats, log_source_event
 from scraper import source_plan, fetch_page, NEWS_FEEDS
 
-st.set_page_config(page_title='IndoData Collector V8.3', page_icon='📥', layout='wide')
-st.title('📥 IndoData Collector V8.3 — 32 Feed News')
-_build = 'V8.3-32FEED-REMOVE-EXHAUSTED-ANTARA-20261213'
+st.set_page_config(page_title='IndoData Collector V8.4', page_icon='📥', layout='wide')
+st.title('📥 IndoData Collector V8.4 — 32 Feed News')
+_build = 'V8.4-DEDUP-RSS-RETRY-20261213'
 _scraper_path = os.path.realpath(scraper.__file__)
 try:
     with open(_scraper_path, 'rb') as _f:
@@ -90,8 +90,8 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
                     row['Baru'] += added
                     row['Duplikat'] += dup
                     row['Detik'] += elapsed
-                    row['Status'] = 'Habis' if done else 'Berhasil'
-                    row['Keterangan'] = f'{len(records)} diperiksa; {added} baru; {dup} duplikat'
+                    row['Status'] = ('Jendela RSS selesai' if adapter == 'rss' and done else ('Habis' if done else 'Berhasil'))
+                    row['Keterangan'] = f'{len(records)} diperiksa; {added} baru; {dup} duplikat' + ('; RSS akan dicoba lagi pada sesi manual berikutnya' if adapter == 'rss' and done else '')
                     log_source_event(job, source, category, 'EXHAUSTED' if done else 'SUCCESS', row['Keterangan'], int(elapsed * 1000), len(records), added)
                     if done:
                         exhausted.add(key)

@@ -1,5 +1,6 @@
 """PostgreSQL storage for IndoData Collector V8. Backward-compatible migrations."""
 import os, re, hashlib
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 import psycopg
 from psycopg.rows import dict_row
 from dotenv import load_dotenv
@@ -17,6 +18,7 @@ def initialize():
         conn.execute('ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS doi TEXT')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_collected_doi_lower ON collected_data(LOWER(doi)) WHERE doi IS NOT NULL')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_collected_url_lower ON collected_data(LOWER(url)) WHERE url IS NOT NULL')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_collected_category_title_lower ON collected_data(category, LOWER(title))')
 
 def _norm(v): return re.sub(r'\s+',' ',(v or '').strip().lower())
 def _doi(v):
@@ -24,7 +26,22 @@ def _doi(v):
     for p in ('https://doi.org/','http://doi.org/','doi:'):
         if v.startswith(p): v=v[len(p):]
     return v.strip().rstrip('.')
-def _url(v): return _norm(v).rstrip('/')
+def _url(v):
+    raw=(v or '').strip()
+    if not raw: return ''
+    try:
+        z=urlsplit(raw)
+        if not z.scheme or not z.netloc: return _norm(raw).rstrip('/')
+        scheme=z.scheme.lower(); host=(z.hostname or '').lower()
+        if host.startswith('www.'): host=host[4:]
+        port=z.port; netloc=host
+        if port and not ((scheme=='https' and port==443) or (scheme=='http' and port==80)): netloc+=f':{port}'
+        ignored={'fbclid','gclid','mc_cid','mc_eid','ref','ref_src','source'}
+        query=[(k,v) for k,v in parse_qsl(z.query,keep_blank_values=True) if not k.lower().startswith('utm_') and k.lower() not in ignored]
+        path=re.sub(r'/+','/',z.path or '/').rstrip('/') or '/'
+        return urlunsplit((scheme,netloc,path,urlencode(sorted(query)),'' )).lower()
+    except Exception:
+        return _norm(raw).split('#',1)[0].rstrip('/')
 def _identity(x):
     d=_doi(x.get('doi')); u=_url(x.get('url'))
     return 'doi:'+d if d else ('url:'+u if u else 'title:'+_norm(x.get('title')))
@@ -39,29 +56,43 @@ def create_job(target):
     with connect() as c: return c.execute("INSERT INTO scraping_jobs(target,status) VALUES(%s,'RUNNING') RETURNING id",(int(target),)).fetchone()['id']
 
 def save_batch(records,source,category,batch_number,cursor,job_id,exhausted=False,restart_when_exhausted=False):
-    """Accept both V5 and V6 call signatures; count only successfully inserted unique rows."""
-    unique={}; invalid=0
+    # Save unique records without deleting existing data or resetting unrelated checkpoints.
+    unique={}
     for x in records:
-        title=(x.get('title') or '').strip(); doi=_doi(x.get('doi')); url=(x.get('url') or '').strip()
-        if not title or (not doi and not url): invalid+=1; continue
-        item=(title,url or ('https://doi.org/'+doi if doi else None),x.get('description') or None,category,source,x.get('published_at'),None,doi or None)
-        item=item[:6]+(_hash({'doi':doi,'url':url,'title':title}),)+item[7:]
-        unique[_identity({'doi':doi,'url':url,'title':title})]=item
-    rows=list(unique.values()); inserted=0; duplicates=max(0,len(records)-len(rows))
+        title=re.sub(r'\s+',' ',(x.get('title') or '')).strip()
+        doi=_doi(x.get('doi')); url=(x.get('url') or '').strip()
+        if not title or (not doi and not url): continue
+        canonical_url=_url(url)
+        identity='doi:'+doi if doi else ('url:'+canonical_url if canonical_url else 'title:'+_norm(title))
+        content_hash=hashlib.sha256(identity.encode()).hexdigest()
+        item=(title,url or ('https://doi.org/'+doi if doi else None),x.get('description') or None,category,source,x.get('published_at'),content_hash,doi or None)
+        unique[identity]=item
+    rows=list(unique.values()); inserted=0
+    duplicates=max(0,len(records)-len(rows))
     with connect() as c:
-        hashes=[r[6] for r in rows]; dois=[r[7] for r in rows if r[7]]; urls=[r[1] for r in rows if r[1]]
-        existing_h=set(); existing_d=set(); existing_u=set()
+        hashes=[r[6] for r in rows]; dois=[_doi(r[7]) for r in rows if r[7]]
+        urls=[_url(r[1]) for r in rows if r[1]]; titles=[r[0].lower() for r in rows]
+        existing_h=set(); existing_d=set(); existing_u=set(); existing_t=set()
         if hashes: existing_h={r['content_hash'] for r in c.execute('SELECT content_hash FROM collected_data WHERE content_hash=ANY(%s)',(hashes,)).fetchall()}
         if dois: existing_d={_doi(r['doi']) for r in c.execute('SELECT doi FROM collected_data WHERE LOWER(doi)=ANY(%s)',([d.lower() for d in dois],)).fetchall()}
-        if urls: existing_u={_url(r['url']) for r in c.execute('SELECT url FROM collected_data WHERE LOWER(url)=ANY(%s)',([u.lower() for u in urls],)).fetchall()}
+        if urls:
+            raw_urls=[r[1].strip().lower() for r in rows if r[1]]
+            candidates=c.execute('SELECT url FROM collected_data WHERE LOWER(url)=ANY(%s)',(raw_urls,)).fetchall()
+            existing_u={_url(r['url']) for r in candidates}
+        if titles:
+            existing_t={re.sub(r'\s+',' ',r['title'].strip().lower()) for r in c.execute('SELECT title FROM collected_data WHERE category=%s AND LOWER(title)=ANY(%s)',(category,titles)).fetchall()}
         ready=[]
         for r in rows:
-            if r[6] in existing_h or (r[7] and _doi(r[7]) in existing_d) or (r[1] and _url(r[1]) in existing_u): duplicates+=1
-            else: ready.append(r)
+            title_key=re.sub(r'\s+',' ',r[0].strip().lower())
+            if r[6] in existing_h or (r[7] and _doi(r[7]) in existing_d) or (r[1] and _url(r[1]) in existing_u) or title_key in existing_t:
+                duplicates+=1
+            else:
+                ready.append(r); existing_h.add(r[6]); existing_t.add(title_key)
+                if r[7]: existing_d.add(_doi(r[7]))
+                if r[1]: existing_u.add(_url(r[1]))
         if ready:
             with c.cursor() as cur:
-                cur.executemany('''INSERT INTO collected_data(title,url,description,category,source,published_at,content_hash,doi)
-                    VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING''',ready)
+                cur.executemany('INSERT INTO collected_data(title,url,description,category,source,published_at,content_hash,doi) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING',ready)
                 inserted=max(0,cur.rowcount)
             duplicates+=len(ready)-inserted
         saved='0' if exhausted and (restart_when_exhausted or category=='news') else ('DONE' if exhausted else (str(cursor) if cursor else None))
