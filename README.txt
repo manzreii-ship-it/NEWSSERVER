@@ -1,4 +1,4 @@
-INDODATA COLLECTOR V8.7.5 — RSS CHECKPOINT REOPEN
+INDODATA COLLECTOR V8.8 — RSS CHECKPOINT REOPEN
 
 Perubahan utama:
 - Mengganti pengambilan berita GDELT karena CSV V8.7.3 menunjukkan kegagalan koneksi berulang ke api.gdeltproject.org.
@@ -23,7 +23,15 @@ Pemasangan:
 2. Pertahankan DATABASE_URL dan secrets yang sudah ada.
 3. Deploy ulang, lalu tekan MULAI PENGAMBILAN secara manual.
 
-Catatan migrasi V8.7.5:
+Catatan migrasi V8.8:
 - Checkpoint berita lama yang bernilai DONE dari V8.7.4 otomatis diperlakukan sebagai cursor kosong saat sumber berita dipanggil lagi.
 - Checkpoint jurnal dan artikel tidak di-reset.
 - Tidak ada tabel atau data lama yang dihapus.
+
+
+V8.8 NEWS FIX:
+- GDELT memakai watermark waktu per domain; sumber tidak diberi status DONE permanen hanya karena indeks sedang kosong.
+- Google dan Bing menyimpan cursor terpisah agar cursor dari satu provider tidak dipakai pada provider lain.
+- RSS diperlakukan sebagai fallback discovery window, bukan arsip historis.
+- Kegagalan GDELT tidak menghapus checkpoint dan akan mengaktifkan fallback RSS.
+- Target tetap menghitung hanya record baru unik yang berhasil disimpan.

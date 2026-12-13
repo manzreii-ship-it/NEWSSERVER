@@ -1,6 +1,6 @@
-INDODATA COLLECTOR V8.7 — NEWS INDEX
+INDODATA COLLECTOR V8.8 — HYBRID NEWS INDEX
 
-Berita diambil melalui Google News RSS per-domain dengan Bing News RSS sebagai cadangan. Setiap domain memiliki checkpoint terpisah. RSS adalah jendela hasil yang bergulir, bukan arsip lengkap.
+Setiap domain berita memiliki checkpoint sendiri. Pengambilan berita memakai GDELT DOC API dengan watermark tanggal sebagai jalur utama, lalu Google News RSS dan Bing News RSS sebagai fallback. RSS merupakan jendela penemuan terkini, bukan arsip historis lengkap.
 
 - ANTARA: antaranews.com
 - CNN Indonesia: cnnindonesia.com
@@ -21,4 +21,4 @@ Berita diambil melalui Google News RSS per-domain dengan Bing News RSS sebagai c
 - VOI: voi.id
 - CNA Indonesia: cna.id
 
-Catatan: GDELT tidak menjamin setiap domain selalu memiliki 200 artikel baru. Tidak ada data yang dikarang; jumlah aktual dan kegagalan API ditampilkan di laporan.
+Tidak ada jaminan setiap domain memiliki 50.000 berita yang tersedia. Target menghitung hanya data baru unik yang benar-benar tersimpan. Tidak ada data yang dikarang. Pengambilan hanya berjalan setelah tombol MULAI PENGAMBILAN ditekan.

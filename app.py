@@ -56,16 +56,16 @@ with st.sidebar:
 
 st.subheader(f'📰 Daftar sumber berita Indonesia ({len(news_plan)} domain)')
 st.caption(f'Build aktif: {_build}. Jumlah feed di bawah berasal dari modul runtime yang benar-benar diimpor.')
-st.caption('Berita dicari per-domain melalui Google News RSS dengan Bing News RSS sebagai cadangan. Jika jendela feed habis, checkpoint berita dibuka kembali pada sesi manual berikutnya agar sumber yang sama bisa memeriksa berita terbaru lagi.')
-st.caption('Mode jaringan alternatif: dua penyedia RSS, timeout jaringan terbatas, kegagalan tidak menghapus checkpoint, dan tidak ada scheduler/background scraping.')
-source_rows = [{'No.': i + 1, 'Penerbit / Domain': name, 'Pencarian': 'site:' + str(url) + ' via Google News RSS / Bing News RSS', 'Kategori': 'news'} for i, (_, name, _, url) in enumerate(news_plan)]
+st.caption('Berita dicari per-domain melalui GDELT dengan checkpoint rentang tanggal; Google News RSS dan Bing News RSS menjadi jalur penemuan cadangan. RSS bukan arsip historis lengkap.')
+st.caption('Mode hybrid: GDELT date-watermark + Google News RSS + Bing News RSS. Checkpoint tiap penyedia disimpan terpisah; tidak ada scheduler/background scraping.')
+source_rows = [{'No.': i + 1, 'Penerbit / Domain': name, 'Pencarian': 'GDELT date-range + Google News RSS / Bing News RSS fallback untuk site:' + str(url), 'Kategori': 'news'} for i, (_, name, _, url) in enumerate(news_plan)]
 st.dataframe(source_rows, use_container_width=True, hide_index=True)
 
 st.subheader('Pengaturan pengambilan')
 target_opt = st.selectbox('Target DATA BARU', [100, 500, 1000, 5000, 10000, 15000, 25000, 50000, 'Custom'], index=5)
 target = int(st.number_input('Target custom', 1, 1000000, 15000, 100)) if target_opt == 'Custom' else int(target_opt)
 batch = st.selectbox('Ukuran batch', [100, 200, 500, 1000], index=1)
-st.caption('Setiap sumber memiliki checkpoint. Untuk API jurnal/artikel, cursor permanen dilanjutkan. Untuk RSS berita, cursor dilanjutkan selama jendela feed masih dapat dibaca; setelah jendela habis, sumber dibuka kembali pada pengambilan manual berikutnya. Duplikat tetap dilewati. RSS bukan arsip lengkap dan tidak menjamin target besar tersedia.')
+st.caption('Setiap sumber memiliki checkpoint. Untuk API jurnal/artikel, cursor permanen dilanjutkan. Untuk berita, cursor GDELT berbasis rentang tanggal dipertahankan; RSS hanya fallback untuk menemukan item yang tersedia saat ini. Duplikat tetap dilewati. RSS bukan arsip lengkap dan tidak menjamin target besar tersedia.')
 
 if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True):
     keys = [(c, s) for c, s, _, _ in plan]
@@ -110,7 +110,7 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
                         records, nxt, done = fetch_page(adapter, url, cursor, min(batch, batch-source_new))
                         elapsed = time.monotonic() - batch_t
                         added, dup = save_batch(records, source, category, int(last or 0) + 1, nxt, job,
-                                                exhausted=done, restart_when_exhausted=(adapter in ('rss','gdelt','news_aggregator')))
+                                                exhausted=done, restart_when_exhausted=(adapter == 'rss'))
                         source_calls += 1
                         source_new += added
                         total += added
@@ -131,7 +131,7 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
                         # Do not spin forever on empty/duplicate-only pages.
                         # Defer this source until the next user-started run.
                         deferred.add(key)
-                    row['Status'] = ('Target batch tercapai' if source_new >= batch else ('Jendela RSS saat ini kosong/parsial — coba sesi berikutnya' if adapter=='news_aggregator' and source_new < batch else ('Habis' if source_done else 'Berhasil / batch parsial')))
+                    row['Status'] = ('Target batch tercapai' if source_new >= batch else ('Belum ada hasil baru di indeks saat ini — checkpoint dipertahankan' if adapter=='news_aggregator' and source_new < batch else ('Habis' if source_done else 'Berhasil / batch parsial')))
                     row['Keterangan'] = f"{row['Diperiksa']} diperiksa; {source_new} baru; {row['Duplikat']} duplikat; {source_calls} permintaan. " + (f"Target batch {batch} tercapai." if source_new>=batch else 'Sumber tidak menyediakan cukup hasil baru pada sesi ini; checkpoint dipertahankan untuk pengambilan manual berikutnya.')
                     log_source_event(job, source, category, 'SUCCESS' if source_new>=batch else 'PARTIAL', row['Keterangan'], int(row['Detik']*1000), row['Diperiksa'], source_new)
                 except Exception as e:

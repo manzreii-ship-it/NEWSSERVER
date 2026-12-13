@@ -94,13 +94,11 @@ def _gdelt_date(value):
     except Exception:return _date(value)
 
 def fetch_gdelt(domain,cursor,limit):
-    """Per-domain forward cursor with pending-buffer preservation.
+    """Incremental GDELT date-window reader.
 
-    The first search starts 89 days back (DOC API's rolling coverage window).
-    Returned records are ordered oldest-first. Any overflow beyond the UI batch
-    is persisted inside the checkpoint so it is not lost or fetched again.
-    An empty current window is NOT a permanent DONE state: next manual run retries
-    from the same watermark so newly indexed stories can appear.
+    Unlike rolling RSS, this stores a per-domain time watermark and does not
+    mark the source permanently DONE when the current index edge is reached.
+    Empty windows keep the watermark unchanged so a later manual run can retry.
     """
     import json
     now=datetime.now(timezone.utc)
@@ -108,50 +106,37 @@ def fetch_gdelt(domain,cursor,limit):
     if cursor and str(cursor) not in ('0','DONE'):
         try: state=json.loads(cursor) if str(cursor).startswith('{') else {}
         except Exception: state={}
-    start_dt=state.get('start_datetime') or (now-timedelta(days=89)).strftime('%Y%m%d%H%M%S')
-    # DOC ArtList has a rolling lookback; never send a checkpoint older than it accepts.
+    start_dt=state.get('gdelt_start_datetime') or state.get('start_datetime') or (now-timedelta(days=89)).strftime('%Y%m%d%H%M%S')
     earliest=(now-timedelta(days=89)).strftime('%Y%m%d%H%M%S')
     if start_dt < earliest: start_dt=earliest
     end_dt=now.strftime('%Y%m%d%H%M%S')
-    pending=list(state.get('pending') or [])
-    out=[]; calls=0; no_more=False
-    wanted=max(1,int(limit))
-    while len(out)<wanted and calls<1:
+    pending=list(state.get('gdelt_pending') or state.get('pending') or [])
+    out=[]; calls=0; wanted=max(1,int(limit))
+    while len(out)<wanted and calls<4:
         if pending:
-            take=min(wanted-len(out),len(pending))
-            out.extend(pending[:take]); pending=pending[take:]
+            take=min(wanted-len(out),len(pending)); out.extend(pending[:take]); pending=pending[take:]
             if len(out)>=wanted: break
         else:
             articles=_gdelt_request(domain,start_dt,end_dt); calls+=1
-            if not articles:
-                no_more=False; break
+            if not articles: break
             mapped=[]; newest=None
             for item in articles:
-                title=(item.get('title') or '').strip()
-                url=(item.get('url') or '').strip()
                 dt=_gdelt_date(item.get('seendate') or item.get('date'))
                 if dt and (newest is None or dt>newest): newest=dt
-                x=_rec(title,url,item.get('source') or '',dt)
+                x=_rec(item.get('title'),item.get('url'),item.get('source') or '',dt)
                 if x:
                     if dt: x['published_at']=dt.isoformat()
                     mapped.append(x)
             if newest:
                 start_dt=(newest+timedelta(seconds=1)).strftime('%Y%m%d%H%M%S')
-            elif not mapped:
-                no_more=False; break
             pending.extend(mapped)
-            if not pending:
-                no_more=True; break
-            # If fewer than API max records were returned, the current index has
-            # reached its present edge. Keep watermark for the next manual run.
+            if not pending: break
             if len(articles)<250:
-                # Consume what exists now, then stop rather than spin on an empty page.
-                take=min(wanted-len(out),len(pending))
-                out.extend(pending[:take]); pending=pending[take:]
-                no_more=(len(pending)==0)
+                take=min(wanted-len(out),len(pending)); out.extend(pending[:take]); pending=pending[take:]
                 break
-    next_state={'start_datetime':start_dt,'pending':pending}
-    return out,json.dumps(next_state,separators=(',',':')),no_more
+    next_state={'gdelt_start_datetime':start_dt,'gdelt_pending':pending}
+    # Never report permanent exhaustion: GDELT is a rolling index and can gain records later.
+    return out,json.dumps(next_state,separators=(',',':')),False
 
 def fetch_news(url,cursor,limit):
     """Continue through the currently exposed RSS window using a per-feed cursor.
@@ -215,33 +200,51 @@ def fetch_news(url,cursor,limit):
 
 
 def fetch_news_aggregator(domain,cursor,limit):
-    """Fetch publisher-specific news through public RSS aggregators.
+    """Hybrid per-domain news collection: GDELT date cursor + RSS fallbacks.
 
-    GDELT is replaced because the uploaded run log shows repeated connection
-    failures to api.gdeltproject.org. Google News RSS is primary; Bing News RSS
-    is a fallback. The app still starts collection only after the manual button.
+    GDELT is attempted first because it supports bounded date queries. Google
+    News RSS and Bing News RSS are fallback discovery windows, not archives.
+    Provider cursors are stored independently to prevent one provider's link
+    from being incorrectly applied to another provider.
     """
+    import json
     from urllib.parse import quote
-    query=quote(f'site:{domain}', safe=':')
-    feeds=[
-        ('Google News RSS',
-         f'https://news.google.com/rss/search?q={query}&hl=id&gl=ID&ceid=ID:id'),
-        ('Bing News RSS',
-         f'https://www.bing.com/news/search?q={query}&format=rss&setlang=id-ID'),
-    ]
+    state={}
+    if cursor and str(cursor) not in ('0','DONE'):
+        try: state=json.loads(cursor) if str(cursor).startswith('{') else {}
+        except Exception: state={}
     errors=[]
-    for provider, feed_url in feeds:
+
+    # Primary: date-watermarked GDELT. A failure does not erase its cursor.
+    try:
+        gdelt_cursor=json.dumps({'gdelt_start_datetime':state.get('gdelt_start_datetime') or state.get('start_datetime'),
+                                 'gdelt_pending':state.get('gdelt_pending') or state.get('pending') or []},separators=(',',':'))
+        records,gcur,_=fetch_gdelt(domain,gdelt_cursor,limit)
+        try: gs=json.loads(gcur)
+        except Exception: gs={}
+        state.update(gs)
+        if records:
+            return records,json.dumps(state,separators=(',',':')),False
+    except Exception as exc:
+        errors.append(f'GDELT: {type(exc).__name__}: {str(exc)[:160]}')
+
+    # Fallback discovery windows. RSS cannot provide a reliable historical archive.
+    query=quote(f'site:{domain}',safe=':')
+    feeds=[('google',f'https://news.google.com/rss/search?q={query}&hl=id&gl=ID&ceid=ID:id'),
+           ('bing',f'https://www.bing.com/news/search?q={query}&format=rss&setlang=id-ID')]
+    for provider,feed_url in feeds:
         try:
-            records, next_cursor, done = fetch_news(feed_url, cursor, limit)
+            provider_cursor=state.get(provider+'_cursor')
+            records,next_cursor,_=fetch_news(feed_url,provider_cursor,limit)
+            state[provider+'_cursor']=next_cursor
             if records:
-                return records, next_cursor, done
-            # Empty Google feed can mean no indexed items in the current window;
-            # try the second independent aggregator before returning partial.
+                return records,json.dumps(state,separators=(',',':')),False
         except Exception as exc:
-            errors.append(f'{provider}: {type(exc).__name__}: {str(exc)[:180]}')
-    if errors:
-        raise RuntimeError('Semua RSS berita gagal. ' + ' | '.join(errors))
-    return [], cursor, False
+            errors.append(f'{provider.upper()} RSS: {type(exc).__name__}: {str(exc)[:160]}')
+    if errors and not state.get('gdelt_start_datetime'):
+        raise RuntimeError('Semua jalur berita gagal. '+' | '.join(errors))
+    # No records is not DONE: retry on the next user-started session.
+    return [],json.dumps(state,separators=(',',':')),False
 
 def fetch_openalex(adapter,cursor,limit):
     key=os.getenv('OPENALEX_API_KEY','').strip().strip('"').strip("'")
