@@ -7,7 +7,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from bs4 import BeautifulSoup
 
-TIMEOUT=(5,20)
+TIMEOUT=(3,12)
 HEADERS={'User-Agent':os.getenv('COLLECTOR_USER_AGENT','IndoDataCollector/8.0 (metadata collector; contact configured by operator)')}
 _retry=Retry(total=1,connect=1,read=0,backoff_factor=.2,status_forcelist=(500,502,503,504),allowed_methods=frozenset(['GET']))
 SESSION=requests.Session(); SESSION.mount('https://',HTTPAdapter(max_retries=_retry,pool_connections=10,pool_maxsize=10)); SESSION.mount('http://',HTTPAdapter(max_retries=_retry,pool_connections=10,pool_maxsize=10))
@@ -62,32 +62,31 @@ _GDELT_ENDPOINT='https://api.gdeltproject.org/api/v2/doc/doc'
 _GDELT_LAST_CALL=0.0
 
 def _gdelt_request(domain,start_dt,end_dt):
-    """One polite GDELT call. GDELT DOC ArtList is capped at 250 records/call."""
+    """Fast, bounded GDELT request: one request, short timeout, no long retry chain.
+
+    GDELT is rate-limited, so requests are spaced. A failed request is reported
+    immediately and the checkpoint is left unchanged for the next manual run.
+    """
     import time
     global _GDELT_LAST_CALL
     params={'query':f'domainis:{domain}','mode':'ArtList','format':'json',
             'maxrecords':250,'sort':'DateAsc','startdatetime':start_dt,'enddatetime':end_dt}
-    last_error=None
-    for attempt in range(4):
-        wait=max(0.0,5.2-(time.monotonic()-_GDELT_LAST_CALL))
-        if wait: time.sleep(wait)
-        try:
-            response=SESSION.get(_GDELT_ENDPOINT,params=params,headers=HEADERS,timeout=(10,45))
-            _GDELT_LAST_CALL=time.monotonic()
-            if response.status_code==429:
-                time.sleep((15,30,60)[min(attempt,2)])
-                last_error=RuntimeError('GDELT HTTP 429: jeda rate-limit; dicoba ulang dengan backoff.')
-                continue
-            if response.status_code>=400:
-                raise RuntimeError(f'GDELT HTTP {response.status_code}: {response.text[:250]}')
-            try: payload=response.json()
-            except Exception as e: raise RuntimeError('GDELT tidak mengembalikan JSON ArtList yang valid: '+response.text[:250]) from e
-            if not isinstance(payload,dict): raise RuntimeError('Format JSON GDELT tidak dikenali.')
-            return payload.get('articles',[]) or []
-        except requests.RequestException as e:
-            _GDELT_LAST_CALL=time.monotonic(); last_error=RuntimeError(f'Koneksi GDELT: {type(e).__name__}: {str(e)[:200]}')
-            if attempt<3: time.sleep((5,15,30)[attempt])
-    raise last_error or RuntimeError('GDELT gagal setelah percobaan ulang.')
+    wait=max(0.0,5.2-(time.monotonic()-_GDELT_LAST_CALL))
+    if wait: time.sleep(wait)
+    try:
+        response=SESSION.get(_GDELT_ENDPOINT,params=params,headers=HEADERS,timeout=(4,12))
+        _GDELT_LAST_CALL=time.monotonic()
+    except requests.RequestException as e:
+        _GDELT_LAST_CALL=time.monotonic()
+        raise RuntimeError(f'Koneksi GDELT lambat/gagal: {type(e).__name__}: {str(e)[:180]}') from e
+    if response.status_code==429:
+        raise RuntimeError('GDELT HTTP 429: batas permintaan tercapai. Checkpoint tidak dimajukan; coba lagi pada pengambilan manual berikutnya.')
+    if response.status_code>=400:
+        raise RuntimeError(f'GDELT HTTP {response.status_code}: {response.text[:200]}')
+    try: payload=response.json()
+    except Exception as e: raise RuntimeError('GDELT tidak mengembalikan JSON ArtList yang valid.') from e
+    if not isinstance(payload,dict): raise RuntimeError('Format JSON GDELT tidak dikenali.')
+    return payload.get('articles',[]) or []
 
 def _gdelt_date(value):
     if not value:return None
@@ -117,7 +116,7 @@ def fetch_gdelt(domain,cursor,limit):
     pending=list(state.get('pending') or [])
     out=[]; calls=0; no_more=False
     wanted=max(1,int(limit))
-    while len(out)<wanted and calls<3:
+    while len(out)<wanted and calls<1:
         if pending:
             take=min(wanted-len(out),len(pending))
             out.extend(pending[:take]); pending=pending[take:]

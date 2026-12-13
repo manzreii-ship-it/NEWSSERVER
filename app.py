@@ -23,8 +23,8 @@ fetch_page = scraper.fetch_page
 NEWS_SOURCES = scraper.NEWS_SOURCES
 
 st.set_page_config(page_title='IndoData Collector V8.7', page_icon='📥', layout='wide')
-st.title('📥 IndoData Collector V8.7 — True Incremental Scraper')
-_build = 'V8.7-GDELT-NEWS-INCREMENTAL-20261213'
+st.title('📥 IndoData Collector V8.7.2 — Fast News Incremental')
+_build = 'V8.7.2-GDELT-FAST-NEWS-20261213'
 _scraper_path = os.path.realpath(_SCRAPER_FILE)
 try:
     with open(_scraper_path, 'rb') as _f:
@@ -57,6 +57,7 @@ with st.sidebar:
 st.subheader(f'📰 Daftar sumber berita Indonesia ({len(news_plan)} domain)')
 st.caption(f'Build aktif: {_build}. Jumlah feed di bawah berasal dari modul runtime yang benar-benar diimpor.')
 st.caption('Berita dicari melalui GDELT per-domain dengan checkpoint mandiri. Pengambilan hanya dimulai saat tombol ditekan; API membatasi hasil maksimum 250 per permintaan dan dapat membatasi laju permintaan.')
+st.caption('Mode respons cepat: timeout berita dibatasi 12 detik, tanpa rantai retry panjang; maksimal 3 permintaan GDELT per sumber per sesi agar aplikasi tidak tertahan berulang kali.')
 source_rows = [{'No.': i + 1, 'Penerbit / Domain': name, 'Pencarian': 'GDELT domainis:' + str(url), 'Kategori': 'news'} for i, (_, name, _, url) in enumerate(news_plan)]
 st.dataframe(source_rows, use_container_width=True, hide_index=True)
 
@@ -95,7 +96,7 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
                     source_new = 0
                     source_done = False
                     source_calls = 0
-                    while source_new < batch and total < target and source_calls < 20:
+                    while source_new < batch and total < target and source_calls < (3 if adapter == 'gdelt' else 20):
                         last, cursor = get_checkpoint(source, category)
                         if cursor == 'DONE':
                             source_done = True
