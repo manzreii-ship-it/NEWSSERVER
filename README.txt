@@ -1,23 +1,22 @@
-INDODATA COLLECTOR V7
+INDODATA COLLECTOR V8
 
-Perubahan utama:
-- Menambahkan 35 feed berita dari penerbit Indonesia.
-- Semua feed berita dicoba dalam satu sesi manual; kegagalan satu feed tidak menghentikan feed berikutnya.
-- Memperbaiki pembacaan RSS: tidak memakai offset indeks yang rawan melewatkan berita saat feed bergeser.
-- Setiap sesi membaca jendela terbaru RSS; anti-duplikat database mencegah data lama dihitung ulang.
-- Respons HTML/non-RSS tidak lagi dianggap sebagai feed kosong; ditampilkan sebagai error.
-- Metadata feed mendukung summary, description, content, link, dan id.
-- Tetap mempertahankan PostgreSQL, data lama, checkpoint, dan perhitungan target berdasarkan data unik yang berhasil disimpan.
-- Tetap manual-only: tidak ada scheduler atau background collection.
+PENTING: V8 menampilkan inventaris semua feed berita Indonesia yang ada di scraper.py (35 feed pada paket ini) di halaman utama sebelum pengambilan. Dengan demikian, feed baru tidak tersembunyi di balik tabel status.
 
-Pemasangan:
-1. Backup database Neon.
-2. Ganti seluruh file aplikasi dengan isi folder ini; jangan mencampur file versi lama.
-3. Pertahankan DATABASE_URL dan OPENALEX_API_KEY di Streamlit Secrets.
-4. Jalankan aplikasi, tekan Periksa / siapkan database, lalu tes target 100.
+PEMASANGAN STREAMLIT
+1. Backup database Neon terlebih dahulu.
+2. Ganti SELURUH file aplikasi lama dengan SELURUH isi folder IndoData_Collector_V8. Jangan hanya mengganti app.py atau mencampur file V6/V7.
+3. Pastikan app utama yang dipilih Streamlit adalah app.py di folder ini.
+4. Pertahankan DATABASE_URL yang benar di Streamlit Secrets.
+5. OPENALEX_API_KEY harus berupa key baru yang valid; jangan menaruh key di source code atau mengirimkannya lewat chat.
+6. Commit/push seluruh file dan tunggu deployment selesai. Pastikan judul halaman berubah menjadi IndoData Collector V8.
+7. Buka halaman. Sebelum mulai, harus terlihat judul "Daftar sumber berita Indonesia (35 feed)" beserta daftar feed.
+8. Tes target 100 dahulu. Baca status tiap feed; RSS bisa gagal atau tidak menyediakan arsip lama.
 
-PENTING:
-- RSS adalah feed berita terbaru dengan jumlah entri terbatas, bukan arsip lengkap. Menambahkan banyak feed memperluas cakupan, tetapi tidak menjamin target besar tercapai hanya dari RSS.
-- Beberapa penerbit dapat mengubah atau menonaktifkan URL feed sewaktu-waktu. Status dan pesan error tiap feed ditampilkan dalam laporan.
-- Feed yang berhasil diparse tetapi kosong ditandai Habis untuk sesi tersebut. Feed yang gagal diakses dicatat Gagal dan akan dicoba lagi saat pengguna menekan MULAI pada sesi berikutnya.
-- Belum dilakukan uji koneksi live terhadap deployment Streamlit atau database Neon pengguna. Uji sintaks Python dilakukan sebelum distribusi.
+DATABASE
+Database lama dan tabel checkpoint tetap dipakai. initialize() menjalankan migrasi aman dengan CREATE/ALTER IF NOT EXISTS. Tetap lakukan backup sebelum deployment.
+
+KONTROL
+Pengambilan hanya dimulai ketika tombol MULAI ditekan. Tidak ada scheduler, background collection, atau pengambilan otomatis.
+
+CATATAN
+Keberadaan feed di daftar bukan jaminan endpoint sedang aktif. V8 menampilkannya agar seluruh feed terlihat dan bisa dilaporkan saat diuji. Target hanya menghitung baris unik yang benar-benar berhasil disimpan.

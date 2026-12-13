@@ -1,4 +1,4 @@
-"""Manual-only source adapters. No scheduler/background collection."""
+"""IndoData Collector V8: manual-only source adapters. No scheduler/background collection."""
 import os, email.utils
 from datetime import datetime,timezone
 from urllib.parse import urlparse
@@ -8,7 +8,7 @@ from urllib3.util.retry import Retry
 from bs4 import BeautifulSoup
 
 TIMEOUT=(5,20)
-HEADERS={'User-Agent':os.getenv('COLLECTOR_USER_AGENT','IndoDataCollector/6.0 (metadata collector; contact configured by operator)')}
+HEADERS={'User-Agent':os.getenv('COLLECTOR_USER_AGENT','IndoDataCollector/8.0 (metadata collector; contact configured by operator)')}
 _retry=Retry(total=1,connect=1,read=0,backoff_factor=.2,status_forcelist=(500,502,503,504),allowed_methods=frozenset(['GET']))
 SESSION=requests.Session(); SESSION.mount('https://',HTTPAdapter(max_retries=_retry,pool_connections=10,pool_maxsize=10)); SESSION.mount('http://',HTTPAdapter(max_retries=_retry,pool_connections=10,pool_maxsize=10))
 

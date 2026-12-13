@@ -1,4 +1,4 @@
-"""PostgreSQL storage for IndoData Collector V6. Backward-compatible migrations."""
+"""PostgreSQL storage for IndoData Collector V8. Backward-compatible migrations."""
 import os, re, hashlib
 import psycopg
 from psycopg.rows import dict_row
