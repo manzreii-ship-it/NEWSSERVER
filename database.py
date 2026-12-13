@@ -132,12 +132,17 @@ def _record_identity(x,category):
 
 
 def filter_known_news_records(records):
-    """Return only RSS records whose stable identity is not already stored."""
+    """Return only unseen RSS records using the SAME normalized URL key as storage.
+
+    Important: collected_data.normalized_url stores host+path (no scheme, www,
+    query string, or fragment). Comparing it to _url()'s full URL made every
+    previously stored URL appear new, which caused repeated RSS clones.
+    """
     fresh=[]; known=0
     with connect() as c:
         for x in records:
             doi=_doi(x.get('doi')) or None
-            canonical=_url(x.get('canonical_url') or x.get('url')) or None
+            canonical=_url_key(x.get('canonical_url') or x.get('url')) or None
             guid=(x.get('rss_guid') or '').strip() or None
             feed=(x.get('rss_feed_url') or '').strip() or None
             td_key=_title_date_key(x.get('title') or '',x.get('published_at')) or None

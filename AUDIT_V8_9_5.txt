@@ -1,0 +1,18 @@
+INDODATA COLLECTOR V8.9.5 — RSS NEW-ONLY IDENTITY FIX
+
+Root cause identified in V8.9.4:
+- collected_data.normalized_url is stored using _url_key(): host + path, with scheme, www, query, and fragment removed.
+- filter_known_news_records() incorrectly queried normalized_url using _url(), which returns a full normalized URL including scheme and often query parameters.
+- Therefore existing news URLs did not match their stored normalized_url, so previously collected RSS items were incorrectly classified as new and could be inserted again.
+
+Fix:
+- filter_known_news_records() now uses _url_key() exactly like save_batch().
+- DOI, GUID+feed, and title/date fallback checks remain in place.
+- Existing data and checkpoints are preserved; no DROP/TRUNCATE/DELETE statements added.
+- News remains publisher RSS/Atom only; manual start only; no scheduler/background scraping.
+- Journal and article source adapters are unchanged.
+
+Validation:
+- Python syntax compilation passed.
+- URL identity normalization was checked with equivalent URLs differing by scheme, www, tracking query, and trailing slash.
+- Live Neon/database duplicate audit and publisher RSS integration must still be verified after deployment.

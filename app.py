@@ -58,9 +58,9 @@ source_plan = scraper.source_plan
 fetch_page = scraper.fetch_page
 NEWS_SOURCES = scraper.NEWS_SOURCES
 
-st.set_page_config(page_title='IndoData Collector V8.9.4 Runtime Fix', page_icon='📥', layout='wide')
-st.title('📥 IndoData Collector V8.9.4 — Runtime & PostgreSQL Fix')
-_build = 'V8.9.4-POSTGRES-NULL-TYPE-SECRETS-BRIDGE-20261213'
+st.set_page_config(page_title='IndoData Collector V8.9.5 RSS URL Identity Fix', page_icon='📥', layout='wide')
+st.title('📥 IndoData Collector V8.9.5 — RSS New-Only Identity Fix')
+_build = 'V8.9.5-RSS-NORMALIZED-URL-IDENTITY-20261213'
 _scraper_path = os.path.realpath(_SCRAPER_FILE)
 try:
     with open(_scraper_path, 'rb') as _f:
