@@ -11,10 +11,28 @@ from urllib.parse import quote
 
 import feedparser
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from bs4 import BeautifulSoup
 
-TIMEOUT = 35
-HEADERS = {"User-Agent": "IndoDataCollector/2.0 (research metadata collector)"}
+TIMEOUT = (5, 18)
+MAX_RETRIES = 1
+HEADERS = {"User-Agent": "IndoDataCollector/3.0 (research metadata collector; contact: collector@example.org)"}
+
+_SESSION = requests.Session()
+_RETRY = Retry(total=MAX_RETRIES, connect=MAX_RETRIES, read=MAX_RETRIES,
+               backoff_factor=0.25, status_forcelist=(429, 500, 502, 503, 504),
+               allowed_methods=frozenset(["GET"]))
+_ADAPTER = HTTPAdapter(max_retries=_RETRY, pool_connections=12, pool_maxsize=12)
+_SESSION.mount("https://", _ADAPTER)
+_SESSION.mount("http://", _ADAPTER)
+
+def _get(url, **kwargs):
+    kwargs.setdefault("timeout", TIMEOUT)
+    kwargs.setdefault("headers", HEADERS)
+    response = _SESSION.get(url, **kwargs)
+    response.raise_for_status()
+    return response
 
 # Public feeds; each source is tried in rotation. A feed may contain only a
 # limited recent window, so exhaustion is reported instead of fabricated.
@@ -56,7 +74,7 @@ def _record(title, url, description="", published_at=None, doi=None):
 
 
 def fetch_news(source_name: str, url: str, cursor: str | None, limit: int):
-    response = requests.get(url, timeout=TIMEOUT, headers=HEADERS)
+    response = _get(url)
     response.raise_for_status()
     feed = feedparser.parse(response.content)
     offset = int(cursor or 0)
@@ -81,7 +99,7 @@ def fetch_openalex_works(cursor: str | None, limit: int):
         "cursor": cursor or "*",
         "select": "id,doi,title,publication_date,primary_location,authorships,biblio",
     }
-    response = requests.get("https://api.openalex.org/works", params=params, timeout=TIMEOUT, headers=HEADERS)
+    response = _get("https://api.openalex.org/works", params=params)
     response.raise_for_status()
     payload = response.json()
     records = []
@@ -109,7 +127,7 @@ def fetch_crossref(cursor: str | None, limit: int):
         "cursor": cursor or "*",
         "select": "DOI,title,URL,abstract,published,created,author,container-title",
     }
-    response = requests.get("https://api.crossref.org/works", params=params, timeout=TIMEOUT, headers=HEADERS)
+    response = _get("https://api.crossref.org/works", params=params)
     response.raise_for_status()
     payload = response.json().get("message", {})
     records = []
@@ -137,7 +155,7 @@ def fetch_crossref(cursor: str | None, limit: int):
 def fetch_openalex_sources(cursor: str | None, limit: int):
     params = {"filter": "type:journal", "per-page": min(limit, 100), "cursor": cursor or "*",
               "select": "id,display_name,homepage_url,host_organization_name,works_count,issn_l"}
-    response = requests.get("https://api.openalex.org/sources", params=params, timeout=TIMEOUT, headers=HEADERS)
+    response = _get("https://api.openalex.org/sources", params=params)
     response.raise_for_status()
     payload = response.json()
     records = []

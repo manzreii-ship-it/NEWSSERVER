@@ -44,3 +44,13 @@ CREATE TABLE IF NOT EXISTS scraping_logs (
 
 CREATE INDEX IF NOT EXISTS idx_collected_category ON collected_data(category);
 CREATE INDEX IF NOT EXISTS idx_collected_created ON collected_data(created_at);
+
+
+CREATE TABLE IF NOT EXISTS source_status_logs (
+    id BIGSERIAL PRIMARY KEY, job_id BIGINT, source TEXT NOT NULL, category TEXT NOT NULL,
+    status TEXT NOT NULL, message TEXT DEFAULT '', elapsed_ms BIGINT DEFAULT 0,
+    scanned BIGINT DEFAULT 0, new_data BIGINT DEFAULT 0, created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_source_status_job ON source_status_logs(job_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_collected_doi_lower ON collected_data(LOWER(doi)) WHERE doi IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_collected_url_lower ON collected_data(LOWER(url)) WHERE url IS NOT NULL;
