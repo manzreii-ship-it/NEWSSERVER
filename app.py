@@ -22,9 +22,9 @@ source_plan = scraper.source_plan
 fetch_page = scraper.fetch_page
 NEWS_SOURCES = scraper.NEWS_SOURCES
 
-st.set_page_config(page_title='IndoData Collector V8.7.3', page_icon='📥', layout='wide')
-st.title('📥 IndoData Collector V8.7.3 — Stable Incremental News')
-_build = 'V8.7.3-GDELT-STABLE-INCREMENTAL-20261213'
+st.set_page_config(page_title='IndoData Collector V8.7.4', page_icon='📥', layout='wide')
+st.title('📥 IndoData Collector V8.7.4 — Stable Incremental News')
+_build = 'V8.7.4-RSS-FAILOVER-20261213'
 _scraper_path = os.path.realpath(_SCRAPER_FILE)
 try:
     with open(_scraper_path, 'rb') as _f:
@@ -40,7 +40,7 @@ plan = source_plan()
 news_plan = [(cat, name, adapter, url) for cat, name, adapter, url in plan if cat == 'news']
 # Fail visibly rather than silently showing a stale/truncated source registry.
 if len(NEWS_SOURCES) != 18 or len(news_plan) != 18:
-    st.error(f'KONFIGURASI SUMBER TIDAK LENGKAP: modul yang benar-benar dimuat dari {_scraper_path} memuat {len(NEWS_SOURCES)} domain GDELT, source_plan memuat {len(news_plan)} sumber berita. Seharusnya 18. Periksa Main file path, branch, folder kerja, dan file scraper.py pada lokasi runtime di atas.')
+    st.error(f'KONFIGURASI SUMBER TIDAK LENGKAP: modul yang benar-benar dimuat dari {_scraper_path} memuat {len(NEWS_SOURCES)} domain berita, source_plan memuat {len(news_plan)} sumber berita. Seharusnya 18. Periksa Main file path, branch, folder kerja, dan file scraper.py pada lokasi runtime di atas.')
 else:
     st.success(f'Konfigurasi runtime valid: {len(NEWS_SOURCES)} domain berita dimuat.')
 
@@ -56,16 +56,16 @@ with st.sidebar:
 
 st.subheader(f'📰 Daftar sumber berita Indonesia ({len(news_plan)} domain)')
 st.caption(f'Build aktif: {_build}. Jumlah feed di bawah berasal dari modul runtime yang benar-benar diimpor.')
-st.caption('Berita dicari melalui GDELT per-domain dengan checkpoint mandiri. Pengambilan hanya dimulai saat tombol ditekan; API membatasi hasil maksimum 250 per permintaan dan dapat membatasi laju permintaan.')
-st.caption('Mode stabil: tanpa jeda buatan antar-domain, timeout GDELT dibatasi, kegagalan tidak menghapus checkpoint dan tidak dianggap sumber habis.')
-source_rows = [{'No.': i + 1, 'Penerbit / Domain': name, 'Pencarian': 'GDELT domainis:' + str(url), 'Kategori': 'news'} for i, (_, name, _, url) in enumerate(news_plan)]
+st.caption('Berita dicari per-domain melalui Google News RSS dengan Bing News RSS sebagai cadangan. Ini menggantikan GDELT yang berulang kali gagal tersambung pada log sebelumnya. Pengambilan hanya dimulai saat tombol ditekan.')
+st.caption('Mode jaringan alternatif: dua penyedia RSS, timeout jaringan terbatas, kegagalan tidak menghapus checkpoint, dan tidak ada scheduler/background scraping.')
+source_rows = [{'No.': i + 1, 'Penerbit / Domain': name, 'Pencarian': 'site:' + str(url) + ' via Google News RSS / Bing News RSS', 'Kategori': 'news'} for i, (_, name, _, url) in enumerate(news_plan)]
 st.dataframe(source_rows, use_container_width=True, hide_index=True)
 
 st.subheader('Pengaturan pengambilan')
 target_opt = st.selectbox('Target DATA BARU', [100, 500, 1000, 5000, 10000, 15000, 25000, 50000, 'Custom'], index=5)
 target = int(st.number_input('Target custom', 1, 1000000, 15000, 100)) if target_opt == 'Custom' else int(target_opt)
 batch = st.selectbox('Ukuran batch', [100, 200, 500, 1000], index=1)
-st.caption('Setiap sumber memiliki checkpoint permanen. Ukuran batch 200 berarti target 200 DATA BARU unik per sumber; sistem melewati duplikat dan mencoba halaman berikutnya sampai target tercapai atau indeks sumber tidak menyediakan hasil lagi. GDELT hanya menyediakan metadata/link dan cakupan berita yang berhasil diindeks, bukan jaminan 200 artikel selalu tersedia.')
+st.caption('Setiap sumber memiliki checkpoint permanen. Ukuran batch 200 berarti target 200 DATA BARU unik per sumber; sistem melewati duplikat dan mencoba halaman berikutnya sampai target tercapai atau indeks sumber tidak menyediakan hasil lagi. RSS agregator hanya menyediakan metadata/link yang berhasil diindeks, bukan jaminan 200 artikel selalu tersedia.')
 
 if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True):
     keys = [(c, s) for c, s, _, _ in plan]
@@ -97,7 +97,7 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
                     source_new = 0
                     source_done = False
                     source_calls = 0
-                    while source_new < batch and total < target and source_calls < (5 if adapter == 'gdelt' else 20):
+                    while source_new < batch and total < target and source_calls < 20:
                         last, cursor = get_checkpoint(source, category)
                         if cursor == 'DONE':
                             source_done = True
@@ -126,7 +126,7 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
                         # Do not spin forever on empty/duplicate-only pages.
                         # Defer this source until the next user-started run.
                         deferred.add(key)
-                    row['Status'] = ('Target batch tercapai' if source_new >= batch else ('Jendela saat ini kosong/parsial — coba sesi berikutnya' if adapter=='gdelt' and source_new < batch else ('Habis' if source_done else 'Berhasil / batch parsial')))
+                    row['Status'] = ('Target batch tercapai' if source_new >= batch else ('Jendela RSS saat ini kosong/parsial — coba sesi berikutnya' if adapter=='news_aggregator' and source_new < batch else ('Habis' if source_done else 'Berhasil / batch parsial')))
                     row['Keterangan'] = f"{row['Diperiksa']} diperiksa; {source_new} baru; {row['Duplikat']} duplikat; {source_calls} permintaan. " + (f"Target batch {batch} tercapai." if source_new>=batch else 'Sumber tidak menyediakan cukup hasil baru pada sesi ini; checkpoint dipertahankan untuk pengambilan manual berikutnya.')
                     log_source_event(job, source, category, 'SUCCESS' if source_new>=batch else 'PARTIAL', row['Keterangan'], int(row['Detik']*1000), row['Diperiksa'], source_new)
                 except Exception as e:

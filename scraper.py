@@ -186,12 +186,13 @@ def fetch_news(url,cursor,limit):
         if found is not None:
             start_at=found+1
         elif last_date:
-            # Feed window shifted; continue only with entries older than watermark.
-            older=[]
+            # Saved item rolled out of the feed window. Collect newly visible
+            # items newer than the saved timestamp; DB deduplication protects overlap.
+            newer=[]
             for e in entries:
                 dt=_date(e.get('published') or e.get('updated') or e.get('created'))
-                if dt and dt.isoformat() < last_date: older.append(e)
-            entries=older
+                if dt and dt.isoformat() > last_date: newer.append(e)
+            entries=newer
             start_at=0
         else:
             # Without dates or a stable cursor link, safe pagination is impossible.
@@ -211,6 +212,36 @@ def fetch_news(url,cursor,limit):
     # True means this publisher's currently visible window has no more items.
     done=(start_at+len(selected) >= len(entries))
     return out,next_cursor,done
+
+
+def fetch_news_aggregator(domain,cursor,limit):
+    """Fetch publisher-specific news through public RSS aggregators.
+
+    GDELT is replaced because the uploaded run log shows repeated connection
+    failures to api.gdeltproject.org. Google News RSS is primary; Bing News RSS
+    is a fallback. The app still starts collection only after the manual button.
+    """
+    from urllib.parse import quote
+    query=quote(f'site:{domain}', safe=':')
+    feeds=[
+        ('Google News RSS',
+         f'https://news.google.com/rss/search?q={query}&hl=id&gl=ID&ceid=ID:id'),
+        ('Bing News RSS',
+         f'https://www.bing.com/news/search?q={query}&format=rss&setlang=id-ID'),
+    ]
+    errors=[]
+    for provider, feed_url in feeds:
+        try:
+            records, next_cursor, done = fetch_news(feed_url, cursor, limit)
+            if records:
+                return records, next_cursor, done
+            # Empty Google feed can mean no indexed items in the current window;
+            # try the second independent aggregator before returning partial.
+        except Exception as exc:
+            errors.append(f'{provider}: {type(exc).__name__}: {str(exc)[:180]}')
+    if errors:
+        raise RuntimeError('Semua RSS berita gagal. ' + ' | '.join(errors))
+    return [], cursor, False
 
 def fetch_openalex(adapter,cursor,limit):
     key=os.getenv('OPENALEX_API_KEY','').strip().strip('"').strip("'")
@@ -269,9 +300,10 @@ def fetch_crossref(cursor,limit):
     return out,nxt,(not items or len(items)<rows or not nxt)
 
 def source_plan():
-    return [('journals','OpenAlex Sources','openalex_sources',None),('articles','OpenAlex Works','openalex_works',None),('articles','Crossref','crossref',None)]+[('news','GDELT — '+name,'gdelt',domain) for name,domain in NEWS_SOURCES]
+    return [('journals','OpenAlex Sources','openalex_sources',None),('articles','OpenAlex Works','openalex_works',None),('articles','Crossref','crossref',None)]+[('news','News RSS — '+name,'news_aggregator',domain) for name,domain in NEWS_SOURCES]
 def fetch_page(adapter,url,cursor,limit):
     if adapter=='gdelt':return fetch_gdelt(url,cursor,limit)
+    if adapter=='news_aggregator':return fetch_news_aggregator(url,cursor,limit)
     if adapter=='rss':return fetch_news(url,cursor,limit)
     if adapter in ('openalex_sources','openalex_works'):return fetch_openalex(adapter,cursor,limit)
     if adapter=='crossref':return fetch_crossref(cursor,limit)
