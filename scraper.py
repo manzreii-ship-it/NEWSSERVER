@@ -75,28 +75,63 @@ NEWS_FEEDS=[
 ]
 
 def fetch_news(url,cursor,limit):
-    # RSS feeds generally expose a moving window, not cursor pagination. Always
-    # inspect the current window from its beginning; DB uniqueness removes repeats.
+    """Continue through the currently exposed RSS window using a per-feed cursor.
+
+    RSS has no universal archive pagination. We therefore remember the last
+    successfully processed item link/date and continue after it while it remains
+    in the publisher's feed window. If it has rolled out, fall back to dates
+    older than the saved watermark. We never reset the cursor to the feed start.
+    """
+    import json
     response=_get(url)
     feed=feedparser.parse(response.content)
     entries=list(getattr(feed,'entries',[]) or [])
     if getattr(feed,'bozo',False) and not entries:
         raise RuntimeError('RSS tidak valid/tidak bisa diparse: '+str(feed.bozo_exception)[:220])
     if not entries:
-        # Distinguish a real, parseable empty feed from an HTML/error page.
         body=(response.text or '').lower()
         if '<html' in body or '<!doctype html' in body:
             raise RuntimeError('Endpoint mengembalikan HTML, bukan RSS/XML.')
         if not any(tag in body for tag in ('<rss','<feed','<rdf:rdf')):
             raise RuntimeError('Respons kosong atau bukan dokumen RSS/Atom yang dikenali.')
-        return [],None,True
-    out=[]
-    for e in entries[:max(1,int(limit))]:
-        x=_rec(e.get('title'),e.get('link') or e.get('id'),_clean(e.get('summary') or e.get('description') or e.get('content',[{}])[0].get('value','')),_date(e.get('published') or e.get('updated') or e.get('created')))
-        if x:out.append(x)
-    # One bounded RSS snapshot per source per manual run. The next manual run
-    # re-reads the latest window and anti-duplicate checks keep old rows out.
-    return out,None,True
+        return [],cursor,True
+
+    state={}
+    if cursor and str(cursor) not in ('0','DONE'):
+        try: state=json.loads(cursor) if str(cursor).startswith('{') else {'last_link':str(cursor)}
+        except Exception: state={'last_link':str(cursor)}
+    last_link=state.get('last_link'); last_date=state.get('last_date')
+    start_at=0
+    if last_link:
+        found=next((i for i,e in enumerate(entries) if (e.get('link') or e.get('id') or '').strip()==last_link),None)
+        if found is not None:
+            start_at=found+1
+        elif last_date:
+            # Feed window shifted; continue only with entries older than watermark.
+            older=[]
+            for e in entries:
+                dt=_date(e.get('published') or e.get('updated') or e.get('created'))
+                if dt and dt.isoformat() < last_date: older.append(e)
+            entries=older
+            start_at=0
+        else:
+            # Without dates or a stable cursor link, safe pagination is impossible.
+            return [],cursor,True
+
+    selected=entries[start_at:start_at+max(1,int(limit))]
+    out=[]; final_link=last_link; final_date=last_date
+    for e in selected:
+        link=(e.get('link') or e.get('id') or '').strip()
+        dt=_date(e.get('published') or e.get('updated') or e.get('created'))
+        x=_rec(e.get('title'),link,_clean(e.get('summary') or e.get('description') or e.get('content',[{}])[0].get('value','')),dt)
+        if x:
+            out.append(x)
+            if link: final_link=link
+            if dt: final_date=dt.isoformat()
+    next_cursor=json.dumps({'last_link':final_link,'last_date':final_date},separators=(',',':')) if (final_link or final_date) else cursor
+    # True means this publisher's currently visible window has no more items.
+    done=(start_at+len(selected) >= len(entries))
+    return out,next_cursor,done
 
 def fetch_openalex(adapter,cursor,limit):
     key=os.getenv('OPENALEX_API_KEY','').strip().strip('"').strip("'")

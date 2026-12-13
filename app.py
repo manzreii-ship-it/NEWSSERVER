@@ -4,9 +4,9 @@ import scraper
 from database import initialize, get_checkpoint, save_batch, create_job, finish_job, get_stats, log_source_event
 from scraper import source_plan, fetch_page, NEWS_FEEDS
 
-st.set_page_config(page_title='IndoData Collector V8.5', page_icon='📥', layout='wide')
-st.title('📥 IndoData Collector V8.5 — 32 Feed News')
-_build = 'V8.5-BATCH200-URLDOI-DEDUP-20261213'
+st.set_page_config(page_title='IndoData Collector V8.6', page_icon='📥', layout='wide')
+st.title('📥 IndoData Collector V8.6 — True Incremental Scraper')
+_build = 'V8.6-TRUE-INCREMENTAL-CHECKPOINT-20261213'
 _scraper_path = os.path.realpath(scraper.__file__)
 try:
     with open(_scraper_path, 'rb') as _f:
@@ -15,7 +15,7 @@ except Exception:
     _scraper_sha = 'unavailable'
 st.caption(f'BUILD: {_build}')
 st.caption(f'Runtime scraper: {_scraper_path} | SHA256: {_scraper_sha}')
-st.caption('Pengambilan manual • rotasi jurnal/artikel/berita • seluruh feed berita Indonesia ditampilkan • target data unik')
+st.caption('Pengambilan manual • checkpoint permanen per sumber • rotasi jurnal/artikel/berita • target data unik')
 st.info('Pengambilan hanya berjalan setelah tombol MULAI ditekan. Tidak ada scheduler atau pengambilan di belakang layar.')
 
 plan = source_plan()
@@ -46,7 +46,7 @@ st.subheader('Pengaturan pengambilan')
 target_opt = st.selectbox('Target DATA BARU', [100, 500, 1000, 5000, 10000, 15000, 25000, 50000, 'Custom'], index=5)
 target = int(st.number_input('Target custom', 1, 1000000, 15000, 100)) if target_opt == 'Custom' else int(target_opt)
 batch = st.selectbox('Ukuran batch', [100, 200, 500, 1000], index=1)
-st.caption('Ukuran batch 200 berarti hingga 200 kandidat per sumber pada setiap putaran. OpenAlex mengambil 2 halaman API (maks. 100/halaman); jumlah RSS mengikuti isi feed. Hanya data unik yang berhasil disimpan dihitung.')
+st.caption('Setiap sumber memiliki checkpoint sendiri. OpenAlex/Crossref melanjutkan cursor API; RSS melanjutkan setelah item terakhir yang tersimpan selama item/watermark masih tersedia di jendela feed. RSS tidak menyediakan arsip universal sehingga tidak bisa menjanjikan batch lama di luar jendela penerbit. Hanya data unik yang berhasil disimpan dihitung.')
 
 if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True):
     keys = [(c, s) for c, s, _, _ in plan]
@@ -91,7 +91,7 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
                     row['Duplikat'] += dup
                     row['Detik'] += elapsed
                     row['Status'] = ('Jendela RSS selesai' if adapter == 'rss' and done else ('Habis' if done else 'Berhasil'))
-                    row['Keterangan'] = f'{len(records)} diperiksa; {added} baru; {dup} duplikat' + ('; RSS akan dicoba lagi pada sesi manual berikutnya' if adapter == 'rss' and done else '')
+                    row['Keterangan'] = f'{len(records)} diperiksa; {added} baru; {dup} duplikat' + ('; batas jendela RSS tercapai; cursor item dipertahankan untuk sesi berikutnya' if adapter == 'rss' and done else '')
                     log_source_event(job, source, category, 'EXHAUSTED' if done else 'SUCCESS', row['Keterangan'], int(elapsed * 1000), len(records), added)
                     if done:
                         exhausted.add(key)

@@ -1,29 +1,27 @@
-INDODATA COLLECTOR V8.5 — BATCH 200 & DEDUP FIX
+INDODATA COLLECTOR V8.6 — TRUE INCREMENTAL CHECKPOINT
 
-PERBAIKAN
-- Batch default 200 kandidat per sumber pada setiap putaran.
-- OpenAlex mengambil beberapa halaman API (maksimal 100 per halaman) agar batch 200 benar-benar dapat dipenuhi dalam satu giliran sumber.
-- Crossref dapat meminta hingga 200 record per giliran.
-- RSS mengambil sampai 200 item jika feed memang menyediakan sebanyak itu; RSS tidak menjamin 200 item atau arsip lama.
-- Dedup menggunakan DOI dan URL kanonis. Judul saja tidak lagi menolak record yang mempunyai URL/DOI berbeda, untuk mengurangi false-positive pada judul yang kebetulan sama.
-- Duplikat URL/DOI tetap dilewati; data lama tidak dihapus.
-- Database Neon lama tetap dipakai. Tidak ada DROP TABLE, TRUNCATE, penghapusan data, atau reset massal checkpoint.
-- Pengambilan tetap manual melalui tombol MULAI PENGAMBILAN; tidak ada scheduler/background task.
+PERUBAHAN UTAMA
+- Setiap sumber membaca checkpoint miliknya sendiri dari scraping_checkpoints.
+- OpenAlex melanjutkan cursor API yang disimpan setelah batch berhasil disimpan.
+- Crossref melanjutkan next-cursor API yang disimpan setelah batch berhasil disimpan.
+- RSS menyimpan cursor item terakhir (link + tanggal) per feed dan melanjutkan setelah item tersebut pada sesi manual berikutnya.
+- Checkpoint RSS tidak direset ke 0 ketika jendela feed habis.
+- Sumber gagal tidak memajukan checkpoint; hanya dilewati untuk sesi berjalan.
+- Checkpoint dan data diperbarui dalam transaksi penyimpanan yang sama.
+- Batch default 200; OpenAlex mengambil dua halaman 100, Crossref meminta 200, RSS mengambil sampai 200 jika feed menyediakan.
+- Anti-duplikat DOI/URL tetap aktif; data lama tidak dihapus.
+- Tidak ada scheduler/background scraping; hanya tombol MULAI PENGAMBILAN.
 
-CATATAN HASIL CSV V8.4
-- Jurnal: 200 diperiksa, 199 baru, 1 duplikat.
-- Artikel: 200 diperiksa, 195 baru, 5 duplikat.
-- Berita: 1.078 diperiksa, 3 baru, 1.075 duplikat.
-- Artinya bottleneck utama pada sesi tersebut adalah feed berita yang hampir seluruh item-nya sudah tercatat di database atau terdeteksi sama berdasarkan URL. Batch 200 meningkatkan jumlah kandidat yang diminta, tetapi tidak dapat menciptakan berita baru jika feed hanya menyajikan item lama/terbatas.
+BATASAN RSS YANG PERLU DIPAHAMI
+RSS tidak memiliki standar pagination arsip yang berlaku untuk semua penerbit. V8.6 melanjutkan item berikutnya selama cursor terakhir masih ada di feed. Jika penerbit menggulung/menghapus item lama dari jendela RSS, V8.6 mencoba fallback berdasarkan tanggal. Jika item sudah hilang dan tidak memiliki tanggal, sumber akan menunggu/berhenti pada sesi itu daripada mengulang batch dari awal. Untuk mengambil arsip yang lebih tua, penerbit harus menyediakan endpoint arsip/API pagination.
 
 PEMASANGAN
 1. Backup database Neon.
-2. Ekstrak ZIP; semua file berada langsung di root ZIP.
-3. Ganti file proyek aplikasi dengan seluruh isi ZIP.
-4. Pastikan Main file path adalah app.py di root dan branch/repository benar.
-5. Pertahankan DATABASE_URL Neon yang sekarang, OPENALEX_API_KEY, dan CROSSREF_MAILTO (jika digunakan).
-6. Commit/push lalu reboot aplikasi.
-7. Klik Periksa / siapkan database. Migrasi aman mempertahankan data lama.
-8. Jalankan pengambilan manual.
+2. Ekstrak ZIP dan ganti file proyek aplikasi dengan seluruh isi ZIP.
+3. Pertahankan DATABASE_URL, OPENALEX_API_KEY, dan CROSSREF_MAILTO.
+4. Pastikan app.py berada di root proyek, lalu commit/push dan reboot.
+5. Klik Periksa / siapkan database. Migrasi aman; tidak ada DROP/TRUNCATE/reset checkpoint.
+6. Jalankan manual melalui MULAI PENGAMBILAN.
 
-FILE: app.py, scraper.py, database.py, requirements.txt, schema.sql, NEWS_SOURCES.txt
+CATATAN KOMPATIBILITAS
+Tabel scraping_checkpoints V8.5 digunakan kembali. Checkpoint API lama tetap dipakai. Untuk RSS, cursor lama berupa '0' tidak dapat menunjukkan item terakhir yang pernah diproses; sesi pertama V8.6 dapat membaca jendela RSS saat ini sekali untuk membentuk cursor baru, lalu sesi berikutnya melanjutkan dari sana.

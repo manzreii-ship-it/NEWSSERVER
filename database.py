@@ -92,7 +92,10 @@ def save_batch(records,source,category,batch_number,cursor,job_id,exhausted=Fals
                 cur.executemany('INSERT INTO collected_data(title,url,description,category,source,published_at,content_hash,doi) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING',ready)
                 inserted=max(0,cur.rowcount)
             duplicates+=len(ready)-inserted
-        saved='0' if exhausted and (restart_when_exhausted or category=='news') else ('DONE' if exhausted else (str(cursor) if cursor else None))
+        # RSS feeds have no universal archive pagination: preserve their item cursor
+        # even when the currently visible window is exhausted. API adapters may
+        # use DONE only when the provider explicitly reports end-of-pagination.
+        saved=(str(cursor) if cursor else None) if restart_when_exhausted else ('DONE' if exhausted else (str(cursor) if cursor else None))
         c.execute('''INSERT INTO scraping_checkpoints(source,category,keyword,last_batch,last_cursor,updated_at)
           VALUES(%s,%s,'',%s,%s,NOW()) ON CONFLICT(source,category,keyword) DO UPDATE SET
           last_batch=EXCLUDED.last_batch,last_cursor=EXCLUDED.last_cursor,updated_at=NOW()''',(source,category,int(batch_number),saved))
