@@ -14,7 +14,7 @@ if _DB_SPEC is None or _DB_SPEC.loader is None:
 database = importlib.util.module_from_spec(_DB_SPEC)
 sys.modules[_DB_SPEC.name] = database
 _DB_SPEC.loader.exec_module(database)
-_DB_REQUIRED = ("initialize", "get_checkpoint", "save_batch", "create_job", "finish_job", "get_stats", "log_source_event", "reset_news_checkpoints_for_manual_run")
+_DB_REQUIRED = ("initialize", "get_checkpoint", "save_batch", "create_job", "finish_job", "get_stats", "log_source_event", "reset_news_checkpoints_for_manual_run", "filter_known_news_records")
 _DB_MISSING = [name for name in _DB_REQUIRED if not hasattr(database, name)]
 if _DB_MISSING:
     raise ImportError(f"database.py di {_DATABASE_FILE} tidak lengkap. Fungsi hilang: {', '.join(_DB_MISSING)}")
@@ -26,6 +26,7 @@ finish_job = database.finish_job
 get_stats = database.get_stats
 log_source_event = database.log_source_event
 reset_news_checkpoints_for_manual_run = database.reset_news_checkpoints_for_manual_run
+filter_known_news_records = database.filter_known_news_records
 
 # Load scraper.py explicitly from the same directory as this app. This avoids
 # accidentally importing an unrelated installed package also named "scraper".
@@ -46,9 +47,9 @@ source_plan = scraper.source_plan
 fetch_page = scraper.fetch_page
 NEWS_SOURCES = scraper.NEWS_SOURCES
 
-st.set_page_config(page_title='IndoData Collector V8.9 RSS Incremental', page_icon='📥', layout='wide')
-st.title('📥 IndoData Collector V8.9 — RSS Incremental Collector')
-_build = 'V8.9-RSS-PERMANENT-CHECKPOINT-20261213'
+st.set_page_config(page_title='IndoData Collector V8.9.2 RSS Dedup Fix', page_icon='📥', layout='wide')
+st.title('📥 IndoData Collector V8.9.2 — RSS Dedup Fix')
+_build = 'V8.9.2-RSS-MULTI-IDENTITY-DEDUP-20261213'
 _scraper_path = os.path.realpath(_SCRAPER_FILE)
 try:
     with open(_scraper_path, 'rb') as _f:
@@ -89,13 +90,14 @@ st.subheader('Pengaturan pengambilan')
 target_opt = st.selectbox('Target DATA BARU', [100, 500, 1000, 5000, 10000, 15000, 25000, 50000, 'Custom'], index=5)
 target = int(st.number_input('Target custom', 1, 1000000, 15000, 100)) if target_opt == 'Custom' else int(target_opt)
 batch = st.selectbox('Ukuran batch', [100, 200, 500, 1000], index=1)
-st.caption('NEWS: setiap feed menyimpan URL RSS, GUID terakhir, URL terakhir, tanggal publikasi, waktu pemeriksaan, status, dan total tersimpan. Setiap sesi manual memindai feed dari awal untuk menemukan item baru; duplikat dilewati tanpa menghentikan pemindaian. Target menghitung hanya insert baru.')
+st.caption('NEWS NEW-ONLY: metadata RSS dibaca untuk mendeteksi item baru. Identitas yang sudah ada disaring sebelum proses simpan; isi halaman artikel lama tidak diunduh. Hanya artikel baru diteruskan ke penyimpanan. Target menghitung insert baru.')
 
 if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True):
     keys = [(c, s) for c, s, _, _ in plan]
     statuses = {(c, s): {'Kategori': c, 'Sumber': s, 'Feed URL': '', 'Posisi Feed': '', 'Terakhir diperiksa': '', 'Status': 'Menunggu', 'Diperiksa': 0, 'Baru': 0, 'Duplikat': 0, 'Detik': 0.0, 'Keterangan': ''} for c, s, _, _ in plan}
     exhausted = set()       # only exhausted for this manual run
-    deferred = set()        # failed this run; retry on the next manual run
+    deferred = set()        # sources that reached retry limit in this manual run
+    retry_counts = {}
     total = dupes = failures = scanned = 0
     start = time.monotonic()
     job = None
@@ -128,9 +130,15 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
                             source_done = True
                             break
                         records, nxt, done = fetch_page(adapter, url, cursor, min(batch, batch-source_new))
+                        # NEWS NEW-ONLY: inspect RSS metadata, then filter known items
+                        # before the insert pipeline. Old article pages/bodies are not fetched.
+                        prechecked_duplicates = 0
+                        if category == 'news' and records:
+                            records, prechecked_duplicates = filter_known_news_records(records)
                         elapsed = time.monotonic() - batch_t
                         added, dup = save_batch(records, source, category, int(last or 0) + 1, nxt, job,
-                                                exhausted=done, restart_when_exhausted=False)
+                                                exhausted=done, restart_when_exhausted=False,
+                                                prechecked_duplicates=prechecked_duplicates)
                         if adapter == 'rss' and nxt and str(nxt).startswith('{'):
                             try:
                                 import json
@@ -173,10 +181,12 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
                 except Exception as e:
                     elapsed = time.monotonic() - batch_t
                     failures += 1
-                    deferred.add(key)
+                    retry_counts[key] = retry_counts.get(key, 0) + 1
+                    if retry_counts[key] >= 2:
+                        deferred.add(key)
                     row['Detik'] += elapsed
-                    row['Status'] = 'Gagal sementara — coba sesi berikutnya'
-                    row['Keterangan'] = f'{type(e).__name__}: {str(e)[:600]}'
+                    row['Status'] = ('Gagal — retry sesi berikutnya' if key in deferred else 'Gagal sementara — akan dicoba ulang')
+                    row['Keterangan'] = f'{type(e).__name__}: {str(e)[:600]} (percobaan gagal {retry_counts.get(key, 1)}/2)'
                     try:
                         log_source_event(job, source, category, 'FAILED', row['Keterangan'], int(elapsed * 1000), row['Diperiksa'], row['Baru'])
                     except Exception:

@@ -20,6 +20,16 @@ def initialize():
         conn.execute('ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS canonical_url TEXT')
         conn.execute('ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS rss_guid TEXT')
         conn.execute('ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS rss_feed_url TEXT')
+        conn.execute('ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS normalized_url TEXT')
+        conn.execute('ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS normalized_doi TEXT')
+        conn.execute('ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS title_date_key TEXT')
+        # Backfill identity columns without deleting or rewriting original metadata.
+        conn.execute("UPDATE collected_data SET normalized_url=regexp_replace(regexp_replace(regexp_replace(lower(coalesce(canonical_url,url,'')), '^https?://(www\\.)?', ''), '[?#].*$', ''), '/+$', '') WHERE normalized_url IS NULL AND coalesce(canonical_url,url) IS NOT NULL")
+        conn.execute("UPDATE collected_data SET normalized_doi=regexp_replace(lower(trim(doi)), '^https?://(dx\\.)?doi\\.org/|^doi:', '') WHERE normalized_doi IS NULL AND doi IS NOT NULL")
+        conn.execute("UPDATE collected_data SET title_date_key=lower(regexp_replace(trim(title), '\\s+', ' ', 'g')) || '|' || to_char(published_at AT TIME ZONE 'UTC','YYYY-MM-DD') WHERE title_date_key IS NULL AND published_at IS NOT NULL")
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_collected_normalized_url ON collected_data(normalized_url) WHERE normalized_url IS NOT NULL')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_collected_normalized_doi ON collected_data(normalized_doi) WHERE normalized_doi IS NOT NULL')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_collected_title_date_key ON collected_data(title_date_key) WHERE title_date_key IS NOT NULL')
         conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS uq_collected_rss_guid_feed ON collected_data(rss_feed_url, rss_guid) WHERE rss_guid IS NOT NULL AND rss_feed_url IS NOT NULL')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_collected_doi_lower ON collected_data(LOWER(doi)) WHERE doi IS NOT NULL')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_collected_url_lower ON collected_data(LOWER(url)) WHERE url IS NOT NULL')
@@ -86,6 +96,26 @@ def reset_news_checkpoints_for_manual_run():
 def create_job(target):
     with connect() as c: return c.execute("INSERT INTO scraping_jobs(target,status) VALUES(%s,'RUNNING') RETURNING id",(int(target),)).fetchone()['id']
 
+def _url_key(v):
+    raw=(v or '').strip().lower()
+    if not raw: return ''
+    try:
+        z=urlsplit(raw)
+        host=(z.hostname or '').lower()
+        if host.startswith('www.'): host=host[4:]
+        path=re.sub(r'/+','/',z.path or '/').rstrip('/')
+        # Query strings and fragments are excluded: canonical article identity is its path.
+        return (host+path).rstrip('/')
+    except Exception:
+        return raw.split('?',1)[0].split('#',1)[0].rstrip('/')
+
+def _title_date_key(title,published):
+    if not title or not published: return ''
+    try:
+        d=published.date().isoformat() if hasattr(published,'date') else str(published)[:10]
+    except Exception: d=str(published)[:10]
+    return _norm(title)+'|'+d
+
 def _record_identity(x,category):
     doi=_doi(x.get('doi'))
     canonical=_url(x.get('canonical_url') or x.get('url'))
@@ -100,7 +130,31 @@ def _record_identity(x,category):
         return 'title-date:'+title+'|'+str(published)[:10]
     return 'title:'+title
 
-def save_batch(records,source,category,batch_number,cursor,job_id,exhausted=False,restart_when_exhausted=False):
+
+def filter_known_news_records(records):
+    """Return only RSS records whose stable identity is not already stored."""
+    fresh=[]; known=0
+    with connect() as c:
+        for x in records:
+            doi=_doi(x.get('doi')) or None
+            canonical=_url(x.get('canonical_url') or x.get('url')) or None
+            guid=(x.get('rss_guid') or '').strip() or None
+            feed=(x.get('rss_feed_url') or '').strip() or None
+            td_key=_title_date_key(x.get('title') or '',x.get('published_at')) or None
+            title_key=_norm(x.get('title'))
+            sql="""SELECT 1 FROM collected_data
+                WHERE (%s IS NOT NULL AND normalized_doi=%s)
+                   OR (%s IS NOT NULL AND normalized_url=%s)
+                   OR (%s IS NOT NULL AND rss_guid=%s AND rss_feed_url=%s)
+                   OR (%s IS NULL AND %s IS NULL AND %s IS NULL AND %s IS NOT NULL AND title_date_key=%s)
+                   OR (%s IS NULL AND %s IS NULL AND %s IS NULL AND %s IS NULL AND %s <> '' AND LOWER(regexp_replace(trim(title), '\\s+', ' ', 'g'))=%s AND category='news')
+                LIMIT 1"""
+            exists=c.execute(sql,(doi,doi,canonical,canonical,guid,guid,feed,doi,canonical,guid,td_key,td_key,doi,canonical,guid,td_key,title_key,title_key)).fetchone()
+            if exists: known+=1
+            else: fresh.append(x)
+    return fresh,known
+
+def save_batch(records,source,category,batch_number,cursor,job_id,exhausted=False,restart_when_exhausted=False,prechecked_duplicates=0):
     '''Atomically insert unique records and advance their permanent checkpoint.'''
     import json
     accepted=[]; identities=set(); duplicate_in_batch=0
@@ -114,22 +168,35 @@ def save_batch(records,source,category,batch_number,cursor,job_id,exhausted=Fals
         identities.add(identity)
         canonical=(x.get('canonical_url') or url or '').strip() or None
         content_hash=hashlib.sha256(identity.encode()).hexdigest()
+        norm_url=_url_key(canonical or url) or None
+        norm_doi=_doi(doi) or None
+        td_key=_title_date_key(title,x.get('published_at')) or None
         accepted.append((title,url or ('https://doi.org/'+doi if doi else None),x.get('description') or None,
                          category,source,x.get('published_at'),content_hash,doi or None,canonical,
-                         (x.get('rss_guid') or None),(x.get('rss_feed_url') or None)))
+                         (x.get('rss_guid') or None),(x.get('rss_feed_url') or None),norm_url,norm_doi,td_key))
 
-    inserted=0; duplicates=duplicate_in_batch
+    inserted=0; duplicates=duplicate_in_batch+int(prechecked_duplicates or 0)
     with connect() as c:
         for row in accepted:
             # URL/DOI hashes catch cross-feed copies; feed+GUID catches GUID-only items.
-            result=c.execute('''INSERT INTO collected_data
-                (title,url,description,category,source,published_at,content_hash,doi,canonical_url,rss_guid,rss_feed_url)
-                VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                ON CONFLICT DO NOTHING RETURNING id''',row).fetchone()
-            if result:
-                inserted+=1
-            else:
+            title,url,description,cat,src,published,content_hash,doi,canonical,guid,feed,norm_url,norm_doi,td_key=row
+            # Check every available stable identifier against historical rows, not
+            # just the single content_hash chosen by an earlier scraper version.
+            exists=c.execute('''SELECT 1 FROM collected_data
+                WHERE (%s IS NOT NULL AND normalized_doi=%s)
+                   OR (%s IS NOT NULL AND normalized_url=%s)
+                   OR (%s IS NOT NULL AND rss_guid=%s AND rss_feed_url=%s)
+                   OR (%s IS NULL AND %s IS NULL AND %s IS NULL AND %s IS NOT NULL AND title_date_key=%s)
+                LIMIT 1''',(norm_doi,norm_doi,norm_url,norm_url,guid,guid,feed,norm_doi,norm_url,guid,td_key,td_key)).fetchone()
+            if exists:
                 duplicates+=1
+                continue
+            result=c.execute('''INSERT INTO collected_data
+                (title,url,description,category,source,published_at,content_hash,doi,canonical_url,rss_guid,rss_feed_url,normalized_url,normalized_doi,title_date_key)
+                VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                ON CONFLICT DO NOTHING RETURNING id''',row).fetchone()
+            if result: inserted+=1
+            else: duplicates+=1
 
         # Checkpoint and inserted rows commit in the same PostgreSQL transaction.
         saved_cursor=str(cursor) if cursor else None

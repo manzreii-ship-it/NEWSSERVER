@@ -33,3 +33,10 @@ CREATE INDEX IF NOT EXISTS idx_collected_created ON collected_data(created_at);
 CREATE INDEX IF NOT EXISTS idx_collected_doi_lower ON collected_data(LOWER(doi)) WHERE doi IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_collected_url_lower ON collected_data(LOWER(url)) WHERE url IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_source_status_job ON source_status_logs(job_id,created_at);
+
+ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS normalized_url TEXT;
+ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS normalized_doi TEXT;
+ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS title_date_key TEXT;
+CREATE INDEX IF NOT EXISTS idx_collected_normalized_url ON collected_data(normalized_url) WHERE normalized_url IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_collected_normalized_doi ON collected_data(normalized_doi) WHERE normalized_doi IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_collected_title_date_key ON collected_data(title_date_key) WHERE title_date_key IS NOT NULL;

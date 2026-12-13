@@ -1,0 +1,20 @@
+INDODATA COLLECTOR V8.9.2 — RSS DEDUPLICATION FIX
+
+Perubahan:
+1. Database menambahkan normalized_url, normalized_doi, dan title_date_key.
+2. Kolom identitas lama di-backfill secara idempotent; data lama tidak dihapus.
+3. Sebelum INSERT, setiap record diperiksa terhadap data historis memakai DOI, URL/canonical URL yang dinormalisasi, GUID+feed, dan judul+tanggal publikasi.
+4. Checkpoint dan insert tetap berada dalam transaksi PostgreSQL yang sama.
+5. Feed yang mengalami exception dicoba ulang satu kali lagi dalam sesi manual yang sama. Setelah dua kegagalan, feed ditunda sampai sesi manual berikutnya.
+6. NEWS tetap 100% RSS/Atom penerbit. Tidak ada GDELT, Google News, Bing News, API pencarian, scheduler, atau background scraping.
+
+Validasi lokal:
+- py_compile app.py, database.py, scraper.py: LULUS.
+- Pemeriksaan sintaks schema.sql: belum dapat diuji tanpa PostgreSQL.
+- Koneksi feed penerbit dan database Neon: harus diuji saat deployment.
+- RSS tidak menjamin arsip atau pagination. Jumlah data baru dibatasi item unik yang benar-benar tersedia pada feed.
+
+PENTING:
+- Backup database sebelum deploy.
+- DATABASE_URL dan OPENALEX_API_KEY tidak perlu diganti.
+- Migrasi hanya menambah kolom/index dan mengisi kolom identitas baru; tidak menghapus tabel/baris.

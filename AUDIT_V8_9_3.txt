@@ -1,0 +1,12 @@
+INDODATA COLLECTOR V8.9.3 — RSS NEW-ONLY AUDIT
+
+Changes:
+1. Added filter_known_news_records() to check DOI, normalized URL, feed+GUID, title+date, and title fallback before saving.
+2. app.py filters known NEWS RSS items before save_batch().
+3. Known items are counted as skipped duplicates and not sent to the insert pipeline.
+4. RSS scraper reads feed metadata only; it does not fetch full article pages.
+5. Existing permanent checkpoint, manual-start behavior, and database are retained.
+6. save_batch remains the final atomic uniqueness guard and commits checkpoint with inserted rows.
+
+Validation: Python syntax compilation. Live Neon/RSS integration and multi-run acceptance tests remain to be run after deployment.
+RSS limitation: only items exposed by each publisher feed can be discovered; universal historical pagination does not exist.
