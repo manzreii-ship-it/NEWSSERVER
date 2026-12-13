@@ -1,6 +1,6 @@
 """IndoData Collector V8: manual-only source adapters. No scheduler/background collection."""
 import os, email.utils
-from datetime import datetime,timezone
+from datetime import datetime,timezone,timedelta
 from urllib.parse import urlparse
 import requests, feedparser
 from requests.adapters import HTTPAdapter
@@ -35,44 +35,124 @@ def _rec(title,url,desc='',published=None,doi=None):
     if not title or (not url and not doi):return None
     return {'title':title,'url':url or 'https://doi.org/'+doi,'description':(desc or '').strip(),'published_at':published,'doi':doi}
 
-# Indonesian publishers and their public RSS endpoints. Each feed is fetched once
-# per manual run; RSS is a rolling recent-items window, not a complete archive.
-NEWS_FEEDS=[
-    # ANTARA official feeds
-    ('ANTARA Top News','https://www.antaranews.com/rss/top-news.xml'),
-    ('ANTARA Politik','https://www.antaranews.com/rss/politik.xml'),
-    ('ANTARA Hukum','https://www.antaranews.com/rss/hukum.xml'),
-    ('ANTARA Finansial','https://www.antaranews.com/rss/ekonomi-finansial.xml'),
-    ('ANTARA Metro','https://www.antaranews.com/rss/metro.xml'),
-    ('ANTARA Dunia','https://www.antaranews.com/rss/dunia.xml'),
-    ('ANTARA Olahraga','https://www.antaranews.com/rss/olahraga.xml'),
-    # National Indonesian news publishers
-    ('CNN Indonesia Umum','https://www.cnnindonesia.com/rss'),
-    ('CNN Indonesia Nasional','https://www.cnnindonesia.com/nasional/rss'),
-    ('CNN Indonesia Ekonomi','https://www.cnnindonesia.com/ekonomi/rss'),
-    ('CNN Indonesia Teknologi','https://www.cnnindonesia.com/teknologi/rss'),
-    ('CNBC Indonesia News','https://www.cnbcindonesia.com/news/rss'),
-    ('CNBC Indonesia Market','https://www.cnbcindonesia.com/market/rss/'),
-    ('Tempo Nasional','https://rss.tempo.co/nasional'),
-    ('Tempo Bisnis','https://rss.tempo.co/bisnis'),
-    ('Liputan6 News','https://feed.liputan6.com/rss/news'),
-    ('Kontan Nasional','https://rss.kontan.co.id/news/nasional'),
-    ('Kontan Keuangan','https://rss.kontan.co.id/news/keuangan'),
-    ('Suara News','https://www.suara.com/rss/news'),
-    ('Suara Bisnis','https://www.suara.com/rss/bisnis'),
-    ('Republika Nasional','https://www.republika.co.id/rss/nasional/'),
-    ('Republika Ekonomi','https://www.republika.co.id/rss/ekonomi/'),
-    ('Media Indonesia','https://mediaindonesia.com/feed'),
-    ('Tribunnews','https://www.tribunnews.com/rss'),
-    ('SINDOnews Nasional','https://nasional.sindonews.com/rss'),
-    ('Okezone','https://www.okezone.com/rss'),
-    ('Kumparan','https://lapi.kumparan.com/v2.0/rss/'),
-    ('Mongabay Indonesia','https://www.mongabay.co.id/feed'),
-    ('RRI','https://www.rri.co.id/rss'),
-    ('VIVA','https://www.viva.co.id/rss'),
-    ('VOI','https://www.voi.id/rss'),
-    ('CNA Indonesia','https://www.cna.id/api/v1/rss-outbound-feed?_format=xml'),
+# GDELT DOC 2.0 is used as a paginated news index instead of repeatedly
+# rereading rolling RSS windows. Each publisher/domain has its own cursor.
+# The API returns metadata and links, not full article text.
+NEWS_SOURCES=[
+    ('ANTARA','antaranews.com'),
+    ('CNN Indonesia','cnnindonesia.com'),
+    ('CNBC Indonesia','cnbcindonesia.com'),
+    ('Tempo','tempo.co'),
+    ('Liputan6','liputan6.com'),
+    ('Kontan','kontan.co.id'),
+    ('Suara.com','suara.com'),
+    ('Republika','republika.co.id'),
+    ('Media Indonesia','mediaindonesia.com'),
+    ('Tribunnews','tribunnews.com'),
+    ('SINDOnews','sindonews.com'),
+    ('Okezone','okezone.com'),
+    ('Kumparan','kumparan.com'),
+    ('Mongabay Indonesia','mongabay.co.id'),
+    ('RRI','rri.co.id'),
+    ('VIVA','viva.co.id'),
+    ('VOI','voi.id'),
+    ('CNA Indonesia','cna.id'),
 ]
+_GDELT_ENDPOINT='https://api.gdeltproject.org/api/v2/doc/doc'
+_GDELT_LAST_CALL=0.0
+
+def _gdelt_request(domain,start_dt,end_dt):
+    """One polite GDELT call. GDELT DOC ArtList is capped at 250 records/call."""
+    import time
+    global _GDELT_LAST_CALL
+    params={'query':f'domainis:{domain}','mode':'ArtList','format':'json',
+            'maxrecords':250,'sort':'DateAsc','startdatetime':start_dt,'enddatetime':end_dt}
+    last_error=None
+    for attempt in range(4):
+        wait=max(0.0,5.2-(time.monotonic()-_GDELT_LAST_CALL))
+        if wait: time.sleep(wait)
+        try:
+            response=SESSION.get(_GDELT_ENDPOINT,params=params,headers=HEADERS,timeout=(10,45))
+            _GDELT_LAST_CALL=time.monotonic()
+            if response.status_code==429:
+                time.sleep((15,30,60)[min(attempt,2)])
+                last_error=RuntimeError('GDELT HTTP 429: jeda rate-limit; dicoba ulang dengan backoff.')
+                continue
+            if response.status_code>=400:
+                raise RuntimeError(f'GDELT HTTP {response.status_code}: {response.text[:250]}')
+            try: payload=response.json()
+            except Exception as e: raise RuntimeError('GDELT tidak mengembalikan JSON ArtList yang valid: '+response.text[:250]) from e
+            if not isinstance(payload,dict): raise RuntimeError('Format JSON GDELT tidak dikenali.')
+            return payload.get('articles',[]) or []
+        except requests.RequestException as e:
+            _GDELT_LAST_CALL=time.monotonic(); last_error=RuntimeError(f'Koneksi GDELT: {type(e).__name__}: {str(e)[:200]}')
+            if attempt<3: time.sleep((5,15,30)[attempt])
+    raise last_error or RuntimeError('GDELT gagal setelah percobaan ulang.')
+
+def _gdelt_date(value):
+    if not value:return None
+    try:return datetime.strptime(value,'%Y%m%dT%H%M%SZ').replace(tzinfo=timezone.utc)
+    except Exception:return _date(value)
+
+def fetch_gdelt(domain,cursor,limit):
+    """Per-domain forward cursor with pending-buffer preservation.
+
+    The first search starts 89 days back (DOC API's rolling coverage window).
+    Returned records are ordered oldest-first. Any overflow beyond the UI batch
+    is persisted inside the checkpoint so it is not lost or fetched again.
+    An empty current window is NOT a permanent DONE state: next manual run retries
+    from the same watermark so newly indexed stories can appear.
+    """
+    import json
+    now=datetime.now(timezone.utc)
+    state={}
+    if cursor and str(cursor) not in ('0','DONE'):
+        try: state=json.loads(cursor) if str(cursor).startswith('{') else {}
+        except Exception: state={}
+    start_dt=state.get('start_datetime') or (now-timedelta(days=89)).strftime('%Y%m%d%H%M%S')
+    # DOC ArtList has a rolling lookback; never send a checkpoint older than it accepts.
+    earliest=(now-timedelta(days=89)).strftime('%Y%m%d%H%M%S')
+    if start_dt < earliest: start_dt=earliest
+    end_dt=now.strftime('%Y%m%d%H%M%S')
+    pending=list(state.get('pending') or [])
+    out=[]; calls=0; no_more=False
+    wanted=max(1,int(limit))
+    while len(out)<wanted and calls<3:
+        if pending:
+            take=min(wanted-len(out),len(pending))
+            out.extend(pending[:take]); pending=pending[take:]
+            if len(out)>=wanted: break
+        else:
+            articles=_gdelt_request(domain,start_dt,end_dt); calls+=1
+            if not articles:
+                no_more=True; break
+            mapped=[]; newest=None
+            for item in articles:
+                title=(item.get('title') or '').strip()
+                url=(item.get('url') or '').strip()
+                dt=_gdelt_date(item.get('seendate') or item.get('date'))
+                if dt and (newest is None or dt>newest): newest=dt
+                x=_rec(title,url,item.get('source') or '',dt)
+                if x:
+                    if dt: x['published_at']=dt.isoformat()
+                    mapped.append(x)
+            if newest:
+                start_dt=(newest+timedelta(seconds=1)).strftime('%Y%m%d%H%M%S')
+            elif not mapped:
+                no_more=True; break
+            pending.extend(mapped)
+            if not pending:
+                no_more=True; break
+            # If fewer than API max records were returned, the current index has
+            # reached its present edge. Keep watermark for the next manual run.
+            if len(articles)<250:
+                # Consume what exists now, then stop rather than spin on an empty page.
+                take=min(wanted-len(out),len(pending))
+                out.extend(pending[:take]); pending=pending[take:]
+                no_more=(len(pending)==0)
+                break
+    next_state={'start_datetime':start_dt,'pending':pending}
+    return out,json.dumps(next_state,separators=(',',':')),no_more
 
 def fetch_news(url,cursor,limit):
     """Continue through the currently exposed RSS window using a per-feed cursor.
@@ -190,8 +270,9 @@ def fetch_crossref(cursor,limit):
     return out,nxt,(not items or len(items)<rows or not nxt)
 
 def source_plan():
-    return [('journals','OpenAlex Sources','openalex_sources',None),('articles','OpenAlex Works','openalex_works',None),('articles','Crossref','crossref',None)]+[('news',n,'rss',u) for n,u in NEWS_FEEDS]
+    return [('journals','OpenAlex Sources','openalex_sources',None),('articles','OpenAlex Works','openalex_works',None),('articles','Crossref','crossref',None)]+[('news','GDELT — '+name,'gdelt',domain) for name,domain in NEWS_SOURCES]
 def fetch_page(adapter,url,cursor,limit):
+    if adapter=='gdelt':return fetch_gdelt(url,cursor,limit)
     if adapter=='rss':return fetch_news(url,cursor,limit)
     if adapter in ('openalex_sources','openalex_works'):return fetch_openalex(adapter,cursor,limit)
     if adapter=='crossref':return fetch_crossref(cursor,limit)

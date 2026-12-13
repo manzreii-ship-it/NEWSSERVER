@@ -77,7 +77,15 @@ def save_batch(records,source,category,batch_number,cursor,job_id,exhausted=Fals
         if dois: existing_d={_doi(r['doi']) for r in c.execute('SELECT doi FROM collected_data WHERE LOWER(doi)=ANY(%s)',([d.lower() for d in dois],)).fetchall()}
         if urls:
             raw_urls=[r[1].strip().lower() for r in rows if r[1]]
-            candidates=c.execute('SELECT url FROM collected_data WHERE LOWER(url)=ANY(%s)',(raw_urls,)).fetchall()
+            url_paths=[]
+            for raw in raw_urls:
+                try:
+                    z=urlsplit(raw); url_paths.append((z.hostname or '').lower().removeprefix('www.')+(z.path or '/').rstrip('/'))
+                except Exception: pass
+            candidates=c.execute('''SELECT url FROM collected_data
+                WHERE LOWER(url)=ANY(%s)
+                   OR LOWER(regexp_replace(regexp_replace(url, '^https?://(www\.)?', ''), '[?#].*$', ''))=ANY(%s)''',
+                (raw_urls,url_paths)).fetchall()
             existing_u={_url(r['url']) for r in candidates}
         ready=[]
         for r in rows:

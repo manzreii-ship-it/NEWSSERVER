@@ -1,37 +1,24 @@
-INDODATA COLLECTOR V8.3 — 32 FEED BERITA INDONESIA
+INDODATA COLLECTOR V8.7 — NEWS INDEX
 
-Tiga feed ANTARA yang sebelumnya selalu berstatus Habis dihapus: ANTARA Terkini, ANTARA Ekonomi, dan ANTARA Tekno. Feed lain dipertahankan.
+Berita diambil melalui GDELT DOC 2.0 ArtList menggunakan domainis filter. Setiap domain memiliki checkpoint terpisah.
 
-INDODATA COLLECTOR V7 — DAFTAR FEED BERITA INDONESIA
+- ANTARA: antaranews.com
+- CNN Indonesia: cnnindonesia.com
+- CNBC Indonesia: cnbcindonesia.com
+- Tempo: tempo.co
+- Liputan6: liputan6.com
+- Kontan: kontan.co.id
+- Suara.com: suara.com
+- Republika: republika.co.id
+- Media Indonesia: mediaindonesia.com
+- Tribunnews: tribunnews.com
+- SINDOnews: sindonews.com
+- Okezone: okezone.com
+- Kumparan: kumparan.com
+- Mongabay Indonesia: mongabay.co.id
+- RRI: rri.co.id
+- VIVA: viva.co.id
+- VOI: voi.id
+- CNA Indonesia: cna.id
 
-Semua feed di bawah dicoba saat pengguna menekan MULAI PENGAMBILAN.
-Tidak ada scheduler atau pengambilan di belakang layar.
-
-ANTARA
-- Terkini, Top News, Politik, Hukum, Ekonomi, Finansial, Metro, Dunia, Olahraga, Tekno
-
-PENERBIT INDONESIA LAIN
-- CNN Indonesia: umum, nasional, ekonomi, teknologi
-- CNBC Indonesia: news, market
-- Tempo: nasional, bisnis
-- Liputan6: news
-- Kontan: nasional, keuangan
-- Suara: news, bisnis
-- Republika: nasional, ekonomi
-- Media Indonesia
-- Tribunnews
-- SINDOnews Nasional
-- Okezone
-- Kumparan
-- Mongabay Indonesia
-- RRI
-- VIVA
-- VOI
-- CNA Indonesia
-
-CATATAN PENTING
-1. RSS umumnya hanya menyediakan sejumlah berita terbaru (rolling window), bukan arsip lengkap.
-2. Feed yang gagal akan ditandai gagal beserta pesan error, lalu sumber berikutnya tetap dicoba.
-3. Feed yang berhasil dibaca tetapi tidak memiliki entri akan ditandai habis untuk sesi tersebut.
-4. Saat tombol MULAI ditekan lagi, feed dibaca kembali dari awal jendela terbarunya; anti-duplikat database akan melewati berita yang sudah tersimpan.
-5. Penggunaan feed harus mematuhi ketentuan masing-masing penerbit. Data yang disimpan adalah metadata/ringkasan feed dan tautan ke artikel asli, bukan salinan penuh artikel.
+Catatan: GDELT tidak menjamin setiap domain selalu memiliki 200 artikel baru. Tidak ada data yang dikarang; jumlah aktual dan kegagalan API ditampilkan di laporan.
