@@ -1,0 +1,14 @@
+INDODATA COLLECTOR V8.9.4 — RUNTIME / DATABASE FIX
+
+Root cause fixed:
+1. PostgreSQL nullable placeholders in identity lookup SQL were untyped (%s IS NULL / IS NOT NULL). PostgreSQL can raise IndeterminateDatatype when values are None. All relevant placeholders are now explicitly cast to text. This affects NEWS and journal/article inserts.
+2. Streamlit Cloud secrets are not automatically available through os.getenv. app.py now bridges DATABASE_URL, OPENALEX_API_KEY, CROSSREF_MAILTO, and COLLECTOR_USER_AGENT from st.secrets before importing modules.
+3. RSS GUID/feed lookup index is non-unique to avoid initialization failure when legacy rows already contain repeated GUID/feed pairs. Insert path still checks identities and uses ON CONFLICT DO NOTHING; no existing data is deleted.
+
+Preserved:
+- RSS-only news sources and NEW-ONLY filtering.
+- Existing database and data; no DROP/TRUNCATE/DELETE.
+- Manual start only; no scheduler/background scraping.
+- OpenAlex Sources, OpenAlex Works, Crossref adapters and checkpoint workflow.
+
+Validation performed locally: Python compile check. Live Streamlit Secrets, Neon database, OpenAlex, Crossref and publisher RSS endpoints require deployment-time verification.

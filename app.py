@@ -2,6 +2,17 @@ import time, os, hashlib, importlib.util, sys
 from pathlib import Path
 import streamlit as st
 
+# Streamlit Cloud secrets are not automatically exported to os.environ.
+# Bridge supported top-level secrets before importing database.py/scraper.py.
+for _secret_name in ("DATABASE_URL", "OPENALEX_API_KEY", "CROSSREF_MAILTO", "COLLECTOR_USER_AGENT"):
+    if _secret_name not in os.environ:
+        try:
+            _secret_value = st.secrets.get(_secret_name)
+            if _secret_value is not None and str(_secret_value).strip():
+                os.environ[_secret_name] = str(_secret_value).strip()
+        except Exception:
+            pass
+
 # Load database.py from the same directory as app.py. This prevents Python
 # from importing a stale/unrelated module named "database" from another path.
 _APP_DIR = Path(__file__).resolve().parent
@@ -47,9 +58,9 @@ source_plan = scraper.source_plan
 fetch_page = scraper.fetch_page
 NEWS_SOURCES = scraper.NEWS_SOURCES
 
-st.set_page_config(page_title='IndoData Collector V8.9.2 RSS Dedup Fix', page_icon='📥', layout='wide')
-st.title('📥 IndoData Collector V8.9.2 — RSS Dedup Fix')
-_build = 'V8.9.2-RSS-MULTI-IDENTITY-DEDUP-20261213'
+st.set_page_config(page_title='IndoData Collector V8.9.4 Runtime Fix', page_icon='📥', layout='wide')
+st.title('📥 IndoData Collector V8.9.4 — Runtime & PostgreSQL Fix')
+_build = 'V8.9.4-POSTGRES-NULL-TYPE-SECRETS-BRIDGE-20261213'
 _scraper_path = os.path.realpath(_SCRAPER_FILE)
 try:
     with open(_scraper_path, 'rb') as _f:

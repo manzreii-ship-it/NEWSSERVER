@@ -30,3 +30,6 @@ MODE NEWS NEW-ONLY (V8.9.3)
 - Item yang sudah dikenal dilewati sebelum insert. Isi halaman artikel lama tidak diunduh oleh scraper RSS ini.
 - Hanya artikel baru yang diteruskan ke penyimpanan; unique checks database tetap menjadi perlindungan terakhir.
 - Batas berita mengikuti jumlah item yang benar-benar disediakan feed RSS penerbit.
+
+
+V8.9.4 PATCH: PostgreSQL nullable parameter typing fixed with explicit ::text casts; Streamlit Secrets are bridged to environment variables before imports; legacy RSS GUID index is non-unique to prevent migration failure. Existing data is preserved.

@@ -7,7 +7,7 @@ ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS doi TEXT;
 ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS canonical_url TEXT;
 ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS rss_guid TEXT;
 ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS rss_feed_url TEXT;
-CREATE UNIQUE INDEX IF NOT EXISTS uq_collected_rss_guid_feed
+CREATE INDEX IF NOT EXISTS idx_collected_rss_guid_feed
  ON collected_data(rss_feed_url, rss_guid)
  WHERE rss_guid IS NOT NULL AND rss_feed_url IS NOT NULL;
 CREATE TABLE IF NOT EXISTS scraping_checkpoints (

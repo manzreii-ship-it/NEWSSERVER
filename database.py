@@ -30,7 +30,7 @@ def initialize():
         conn.execute('CREATE INDEX IF NOT EXISTS idx_collected_normalized_url ON collected_data(normalized_url) WHERE normalized_url IS NOT NULL')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_collected_normalized_doi ON collected_data(normalized_doi) WHERE normalized_doi IS NOT NULL')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_collected_title_date_key ON collected_data(title_date_key) WHERE title_date_key IS NOT NULL')
-        conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS uq_collected_rss_guid_feed ON collected_data(rss_feed_url, rss_guid) WHERE rss_guid IS NOT NULL AND rss_feed_url IS NOT NULL')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_collected_rss_guid_feed ON collected_data(rss_feed_url, rss_guid) WHERE rss_guid IS NOT NULL AND rss_feed_url IS NOT NULL')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_collected_doi_lower ON collected_data(LOWER(doi)) WHERE doi IS NOT NULL')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_collected_url_lower ON collected_data(LOWER(url)) WHERE url IS NOT NULL')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_collected_category_title_lower ON collected_data(category, LOWER(title))')
@@ -143,11 +143,11 @@ def filter_known_news_records(records):
             td_key=_title_date_key(x.get('title') or '',x.get('published_at')) or None
             title_key=_norm(x.get('title'))
             sql="""SELECT 1 FROM collected_data
-                WHERE (%s IS NOT NULL AND normalized_doi=%s)
-                   OR (%s IS NOT NULL AND normalized_url=%s)
-                   OR (%s IS NOT NULL AND rss_guid=%s AND rss_feed_url=%s)
-                   OR (%s IS NULL AND %s IS NULL AND %s IS NULL AND %s IS NOT NULL AND title_date_key=%s)
-                   OR (%s IS NULL AND %s IS NULL AND %s IS NULL AND %s IS NULL AND %s <> '' AND LOWER(regexp_replace(trim(title), '\\s+', ' ', 'g'))=%s AND category='news')
+                WHERE (%s::text IS NOT NULL AND normalized_doi=%s::text)
+                   OR (%s::text IS NOT NULL AND normalized_url=%s::text)
+                   OR (%s::text IS NOT NULL AND rss_guid=%s::text AND rss_feed_url=%s::text)
+                   OR (%s::text IS NULL AND %s::text IS NULL AND %s::text IS NULL AND %s::text IS NOT NULL AND title_date_key=%s::text)
+                   OR (%s::text IS NULL AND %s::text IS NULL AND %s::text IS NULL AND %s::text IS NULL AND %s::text <> '' AND LOWER(regexp_replace(trim(title), '\\s+', ' ', 'g'))=%s::text AND category='news')
                 LIMIT 1"""
             exists=c.execute(sql,(doi,doi,canonical,canonical,guid,guid,feed,doi,canonical,guid,td_key,td_key,doi,canonical,guid,td_key,title_key,title_key)).fetchone()
             if exists: known+=1
@@ -183,10 +183,10 @@ def save_batch(records,source,category,batch_number,cursor,job_id,exhausted=Fals
             # Check every available stable identifier against historical rows, not
             # just the single content_hash chosen by an earlier scraper version.
             exists=c.execute('''SELECT 1 FROM collected_data
-                WHERE (%s IS NOT NULL AND normalized_doi=%s)
-                   OR (%s IS NOT NULL AND normalized_url=%s)
-                   OR (%s IS NOT NULL AND rss_guid=%s AND rss_feed_url=%s)
-                   OR (%s IS NULL AND %s IS NULL AND %s IS NULL AND %s IS NOT NULL AND title_date_key=%s)
+                WHERE (%s::text IS NOT NULL AND normalized_doi=%s::text)
+                   OR (%s::text IS NOT NULL AND normalized_url=%s::text)
+                   OR (%s::text IS NOT NULL AND rss_guid=%s::text AND rss_feed_url=%s::text)
+                   OR (%s::text IS NULL AND %s::text IS NULL AND %s::text IS NULL AND %s::text IS NOT NULL AND title_date_key=%s::text)
                 LIMIT 1''',(norm_doi,norm_doi,norm_url,norm_url,guid,guid,feed,norm_doi,norm_url,guid,td_key,td_key)).fetchone()
             if exists:
                 duplicates+=1
