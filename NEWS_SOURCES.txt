@@ -1,0 +1,33 @@
+INDODATA COLLECTOR V7 — DAFTAR FEED BERITA INDONESIA
+
+Semua feed di bawah dicoba saat pengguna menekan MULAI PENGAMBILAN.
+Tidak ada scheduler atau pengambilan di belakang layar.
+
+ANTARA
+- Terkini, Top News, Politik, Hukum, Ekonomi, Finansial, Metro, Dunia, Olahraga, Tekno
+
+PENERBIT INDONESIA LAIN
+- CNN Indonesia: umum, nasional, ekonomi, teknologi
+- CNBC Indonesia: news, market
+- Tempo: nasional, bisnis
+- Liputan6: news
+- Kontan: nasional, keuangan
+- Suara: news, bisnis
+- Republika: nasional, ekonomi
+- Media Indonesia
+- Tribunnews
+- SINDOnews Nasional
+- Okezone
+- Kumparan
+- Mongabay Indonesia
+- RRI
+- VIVA
+- VOI
+- CNA Indonesia
+
+CATATAN PENTING
+1. RSS umumnya hanya menyediakan sejumlah berita terbaru (rolling window), bukan arsip lengkap.
+2. Feed yang gagal akan ditandai gagal beserta pesan error, lalu sumber berikutnya tetap dicoba.
+3. Feed yang berhasil dibaca tetapi tidak memiliki entri akan ditandai habis untuk sesi tersebut.
+4. Saat tombol MULAI ditekan lagi, feed dibaca kembali dari awal jendela terbarunya; anti-duplikat database akan melewati berita yang sudah tersimpan.
+5. Penggunaan feed harus mematuhi ketentuan masing-masing penerbit. Data yang disimpan adalah metadata/ringkasan feed dan tautan ke artikel asli, bukan salinan penuh artikel.

@@ -3,8 +3,8 @@ from database import initialize,get_checkpoint,save_batch,create_job,finish_job,
 from scraper import source_plan,fetch_page
 st.set_page_config(page_title='IndoData Collector V6',page_icon='📥',layout='wide')
 st.title('📥 IndoData Collector V6')
-st.caption('Pengambilan manual • rotasi jurnal/artikel/berita • target data unik • monitoring sumber')
-st.info('Pengambilan hanya berjalan setelah tombol MULAI ditekan. Tidak ada scheduler atau pengambilan di belakang layar.')
+st.caption('Pengambilan manual • rotasi jurnal/artikel/berita • 35 feed berita Indonesia • target data unik • monitoring sumber')
+st.info('Pengambilan hanya berjalan setelah tombol MULAI ditekan. Semua feed berita Indonesia dalam daftar akan dicoba satu per satu; sumber gagal dicatat dan dilewati. Tidak ada scheduler atau pengambilan di belakang layar.')
 with st.sidebar:
     st.subheader('Koneksi')
     st.caption('Wajib: DATABASE_URL. OpenAlex: OPENALEX_API_KEY baru dan valid. CROSSREF_MAILTO opsional.')
@@ -14,7 +14,7 @@ with st.sidebar:
 target_opt=st.selectbox('Target DATA BARU',[100,500,1000,5000,10000,15000,25000,50000,'Custom'],index=5)
 target=int(st.number_input('Target custom',1,1000000,15000,100)) if target_opt=='Custom' else int(target_opt)
 batch=st.selectbox('Ukuran batch',[100,250,500,1000],index=3)
-st.caption('Hanya baris unik yang berhasil disimpan dihitung. Duplikat tidak menambah progres.')
+st.caption('Hanya baris unik yang berhasil disimpan dihitung. Duplikat tidak menambah progres. RSS hanya menyediakan jendela berita terbaru, bukan arsip lengkap seluruh berita.')
 if st.button('🚀 MULAI PENGAMBILAN',type='primary',use_container_width=True):
     plan=source_plan(); keys=[(c,s) for c,s,_,_ in plan]
     statuses={s:{'Kategori':c,'Sumber':s,'Status':'Menunggu','Diperiksa':0,'Baru':0,'Duplikat':0,'Detik':0.0,'Keterangan':''} for c,s,_,_ in plan}

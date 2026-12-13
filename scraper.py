@@ -35,17 +35,71 @@ def _rec(title,url,desc='',published=None,doi=None):
     if not title or (not url and not doi):return None
     return {'title':title,'url':url or 'https://doi.org/'+doi,'description':(desc or '').strip(),'published_at':published,'doi':doi}
 
-NEWS_FEEDS=[('ANTARA News','https://www.antaranews.com/rss/terkini.xml'),('ANTARA Ekonomi','https://www.antaranews.com/rss/ekonomi.xml'),('ANTARA Tekno','https://www.antaranews.com/rss/tekno.xml')]
+# Indonesian publishers and their public RSS endpoints. Each feed is fetched once
+# per manual run; RSS is a rolling recent-items window, not a complete archive.
+NEWS_FEEDS=[
+    # ANTARA official feeds
+    ('ANTARA Terkini','https://www.antaranews.com/rss/terkini.xml'),
+    ('ANTARA Top News','https://www.antaranews.com/rss/top-news.xml'),
+    ('ANTARA Politik','https://www.antaranews.com/rss/politik.xml'),
+    ('ANTARA Hukum','https://www.antaranews.com/rss/hukum.xml'),
+    ('ANTARA Ekonomi','https://www.antaranews.com/rss/ekonomi.xml'),
+    ('ANTARA Finansial','https://www.antaranews.com/rss/ekonomi-finansial.xml'),
+    ('ANTARA Metro','https://www.antaranews.com/rss/metro.xml'),
+    ('ANTARA Dunia','https://www.antaranews.com/rss/dunia.xml'),
+    ('ANTARA Olahraga','https://www.antaranews.com/rss/olahraga.xml'),
+    ('ANTARA Tekno','https://www.antaranews.com/rss/tekno.xml'),
+    # National Indonesian news publishers
+    ('CNN Indonesia Umum','https://www.cnnindonesia.com/rss'),
+    ('CNN Indonesia Nasional','https://www.cnnindonesia.com/nasional/rss'),
+    ('CNN Indonesia Ekonomi','https://www.cnnindonesia.com/ekonomi/rss'),
+    ('CNN Indonesia Teknologi','https://www.cnnindonesia.com/teknologi/rss'),
+    ('CNBC Indonesia News','https://www.cnbcindonesia.com/news/rss'),
+    ('CNBC Indonesia Market','https://www.cnbcindonesia.com/market/rss/'),
+    ('Tempo Nasional','https://rss.tempo.co/nasional'),
+    ('Tempo Bisnis','https://rss.tempo.co/bisnis'),
+    ('Liputan6 News','https://feed.liputan6.com/rss/news'),
+    ('Kontan Nasional','https://rss.kontan.co.id/news/nasional'),
+    ('Kontan Keuangan','https://rss.kontan.co.id/news/keuangan'),
+    ('Suara News','https://www.suara.com/rss/news'),
+    ('Suara Bisnis','https://www.suara.com/rss/bisnis'),
+    ('Republika Nasional','https://www.republika.co.id/rss/nasional/'),
+    ('Republika Ekonomi','https://www.republika.co.id/rss/ekonomi/'),
+    ('Media Indonesia','https://mediaindonesia.com/feed'),
+    ('Tribunnews','https://www.tribunnews.com/rss'),
+    ('SINDOnews Nasional','https://nasional.sindonews.com/rss'),
+    ('Okezone','https://www.okezone.com/rss'),
+    ('Kumparan','https://lapi.kumparan.com/v2.0/rss/'),
+    ('Mongabay Indonesia','https://www.mongabay.co.id/feed'),
+    ('RRI','https://www.rri.co.id/rss'),
+    ('VIVA','https://www.viva.co.id/rss'),
+    ('VOI','https://www.voi.id/rss'),
+    ('CNA Indonesia','https://www.cna.id/api/v1/rss-outbound-feed?_format=xml'),
+]
 
 def fetch_news(url,cursor,limit):
-    feed=feedparser.parse(_get(url).content)
-    if getattr(feed,'bozo',False) and not feed.entries: raise RuntimeError('RSS gagal diparse: '+str(feed.bozo_exception)[:220])
-    offset=int(cursor or 0); entries=feed.entries[offset:offset+limit]; out=[]
-    for e in entries:
-        x=_rec(e.get('title'),e.get('link'),_clean(e.get('summary') or e.get('description')), _date(e.get('published') or e.get('updated')))
+    # RSS feeds generally expose a moving window, not cursor pagination. Always
+    # inspect the current window from its beginning; DB uniqueness removes repeats.
+    response=_get(url)
+    feed=feedparser.parse(response.content)
+    entries=list(getattr(feed,'entries',[]) or [])
+    if getattr(feed,'bozo',False) and not entries:
+        raise RuntimeError('RSS tidak valid/tidak bisa diparse: '+str(feed.bozo_exception)[:220])
+    if not entries:
+        # Distinguish a real, parseable empty feed from an HTML/error page.
+        body=(response.text or '').lower()
+        if '<html' in body or '<!doctype html' in body:
+            raise RuntimeError('Endpoint mengembalikan HTML, bukan RSS/XML.')
+        if not any(tag in body for tag in ('<rss','<feed','<rdf:rdf')):
+            raise RuntimeError('Respons kosong atau bukan dokumen RSS/Atom yang dikenali.')
+        return [],None,True
+    out=[]
+    for e in entries[:max(1,int(limit))]:
+        x=_rec(e.get('title'),e.get('link') or e.get('id'),_clean(e.get('summary') or e.get('description') or e.get('content',[{}])[0].get('value','')),_date(e.get('published') or e.get('updated') or e.get('created')))
         if x:out.append(x)
-    nxt=offset+len(entries); exhausted=(not entries) or nxt>=len(feed.entries)
-    return out,(str(nxt) if not exhausted else None),exhausted
+    # One bounded RSS snapshot per source per manual run. The next manual run
+    # re-reads the latest window and anti-duplicate checks keep old rows out.
+    return out,None,True
 
 def fetch_openalex(adapter,cursor,limit):
     key=os.getenv('OPENALEX_API_KEY','').strip().strip('"').strip("'")
