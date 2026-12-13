@@ -12,6 +12,7 @@ with st.sidebar:
     st.caption('DATABASE_URL wajib tersedia di Secrets.')
     st.caption('OPENALEX_API_KEY diperlukan untuk melanjutkan cursor OpenAlex. Kunci API OpenAlex tersedia gratis.')
     st.caption('CROSSREF_MAILTO opsional untuk jalur polite Crossref.')
+    st.caption('Jika gagal, buka Detail kegagalan di laporan akhir untuk melihat HTTP/error aslinya.')
     if st.button('🔌 Periksa / siapkan database',use_container_width=True):
         try: initialize(); st.success('Database siap. Data lama dan checkpoint dipertahankan.')
         except Exception as e: st.error(f'{type(e).__name__}: {e}')
@@ -48,13 +49,18 @@ if start:
                     added,dupes=save_batch(records,source,category,batch_no,next_cursor,job_id,exhausted=is_exhausted,restart_when_exhausted=(adapter=='rss'))
                     new_total+=added; dupe_total+=dupes; scanned_total+=len(records)
                     status.update({'Status':'Habis' if is_exhausted else 'Berhasil','Diperiksa':status['Diperiksa']+len(records),'Baru':status['Baru']+added,'Duplikat':status['Duplikat']+dupes,'Waktu (detik)':round(status['Waktu (detik)']+elapsed,2),'Keterangan':f'Batch {batch_no}; {added} baru; {dupes} duplikat dilewati'})
-                    log_source_event(job_id,source,category,'EXHAUSTED' if is_exhausted else 'SUCCESS',status['Keterangan'],int(elapsed*1000),len(records),added)
+                    try:
+                        log_source_event(job_id,source,category,'EXHAUSTED' if is_exhausted else 'SUCCESS',status['Keterangan'],int(elapsed*1000),len(records),added)
+                    except Exception as log_exc:
+                        status['Keterangan'] += f' | Peringatan log: {type(log_exc).__name__}: {str(log_exc)[:180]}'
                     if is_exhausted: exhausted.add(key)
                 except Exception as exc:
                     elapsed=time.monotonic()-t0; fail_total+=1; exhausted.add(key)
-                    status.update({'Status':'Gagal / dilewati','Waktu (detik)':round(status['Waktu (detik)']+elapsed,2),'Keterangan':f'{type(exc).__name__}: {str(exc)[:400]}'})
-                    try: log_source_event(job_id,source,category,'FAILED',status['Keterangan'],int(elapsed*1000),0,0)
-                    except Exception: pass
+                    detail=f'{type(exc).__name__}: {str(exc)[:500]}'
+                    status.update({'Status':'Gagal / dilewati','Waktu (detik)':round(status['Waktu (detik)']+elapsed,2),'Keterangan':detail})
+                    try: log_source_event(job_id,source,category,'FAILED',detail,int(elapsed*1000),0,0)
+                    except Exception as log_exc:
+                        status['Keterangan'] += f' | Gagal mencatat log: {str(log_exc)[:120]}'
                 progress.progress(min(new_total/target,1.0))
                 headline.info(f'Data baru: {new_total:,}/{target:,} · Duplikat: {dupe_total:,} · Sumber gagal: {fail_total}')
                 with metrics.container():
@@ -65,7 +71,12 @@ if start:
         finish_job(job_id,final,fail_total)
         if final=='COMPLETED': st.success(f'Target tercapai: {new_total:,} data baru unik tersimpan.')
         else: st.warning(f'Proses selesai. Tersimpan {new_total:,}/{target:,}; kekurangan {target-new_total:,}. Sumber yang gagal/habis terlihat pada tabel.')
-        st.subheader('Laporan akhir per sumber'); st.dataframe(list(statuses.values()),use_container_width=True,hide_index=True)
+        st.subheader('Laporan akhir per sumber')
+        st.dataframe(list(statuses.values()),use_container_width=True,hide_index=True)
+        for source_name, info in statuses.items():
+            if info.get('Keterangan') and info.get('Status') == 'Gagal / dilewati':
+                with st.expander(f"Detail kegagalan — {source_name}"):
+                    st.error(info['Keterangan'])
         st.caption(f'Total waktu: {time.monotonic()-started:.1f} detik. Proses berhenti; tidak ada pengambilan lanjutan otomatis.')
     except Exception as exc:
         if job_id:

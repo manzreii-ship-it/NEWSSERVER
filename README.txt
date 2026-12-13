@@ -1,4 +1,4 @@
-INDODATA COLLECTOR V4
+INDODATA COLLECTOR V5
 
 CARA PEMASANGAN
 1. Backup database Neon terlebih dahulu.
@@ -12,8 +12,11 @@ CARA PEMASANGAN
 PENTING
 - Tidak ada scheduler, background job, atau pengambilan otomatis. Hanya berjalan saat tombol MULAI ditekan.
 - Data lama dan checkpoint tidak dihapus.
-- RSS adalah feed berita terbaru bergulir, bukan arsip lengkap. V4 membaca ulang feed pada sesi manual berikutnya dan melewatkan item lama melalui anti-duplikat.
+- RSS adalah feed berita terbaru bergulir, bukan arsip lengkap. V5 membaca ulang feed pada sesi manual berikutnya dan melewatkan item lama melalui anti-duplikat.
 - OpenAlex cursor lama dipertahankan; jangan hapus checkpoint. Masukkan API key agar cursor tersebut dapat diteruskan.
 - Jika sumber gagal, sumber itu dicatat dan dilewati untuk sesi tersebut; sumber lain tetap diproses.
 - Target menghitung hanya data baru unik yang berhasil disimpan. Jika sumber habis/gagal sebelum target, aplikasi melaporkan kekurangannya, tidak mengarang data.
 - Uji sintaks lokal bukan pengganti uji koneksi Neon/API di deployment pengguna.
+
+
+V5 FIX: timeout dan retry dipersingkat agar sumber gagal tidak menahan sesi terlalu lama; pesan HTTP/koneksi ditampilkan; kegagalan pencatatan log tidak lagi menandai batch yang sudah tersimpan sebagai gagal. Periksa detail kegagalan per sumber di aplikasi.

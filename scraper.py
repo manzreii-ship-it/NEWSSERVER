@@ -7,18 +7,22 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from bs4 import BeautifulSoup
 
-TIMEOUT=(5,25)
+TIMEOUT=(4,14)
 HEADERS={'User-Agent': os.getenv('COLLECTOR_USER_AGENT','IndoDataCollector/4.0 (metadata research collector)')}
-_retry=Retry(total=2,connect=2,read=1,backoff_factor=0.6,status_forcelist=(429,500,502,503,504),allowed_methods=frozenset(['GET']),respect_retry_after_header=True)
+_retry=Retry(total=1,connect=1,read=0,backoff_factor=0.25,status_forcelist=(429,500,502,503,504),allowed_methods=frozenset(['GET']),respect_retry_after_header=True)
 _SESSION=requests.Session(); _SESSION.mount('https://',HTTPAdapter(max_retries=_retry,pool_connections=8,pool_maxsize=8)); _SESSION.mount('http://',HTTPAdapter(max_retries=_retry,pool_connections=8,pool_maxsize=8))
 
 def _get(url,params=None):
-    response=_SESSION.get(url,params=params,headers=HEADERS,timeout=TIMEOUT)
-    if response.status_code==401 and 'openalex.org' in url:
-        raise RuntimeError('OpenAlex menolak akses. Untuk melanjutkan cursor halaman, tambahkan OPENALEX_API_KEY gratis pada Secrets. Checkpoint tidak dihapus.')
+    try:
+        response=_SESSION.get(url,params=params,headers=HEADERS,timeout=TIMEOUT)
+    except requests.RequestException as exc:
+        raise RuntimeError(f'Koneksi {urlparse(url).netloc} gagal: {type(exc).__name__}: {str(exc)[:220]}') from exc
+    if response.status_code in (401,403) and 'openalex.org' in url:
+        raise RuntimeError(f'OpenAlex HTTP {response.status_code}: periksa OPENALEX_API_KEY di Secrets (nilai harus tanpa tanda kutip tambahan). Respons: {response.text[:180]}')
     if response.status_code==429:
-        raise RuntimeError('HTTP 429: batas permintaan sumber tercapai. Sumber dilewati untuk sesi ini; coba lagi nanti.')
-    response.raise_for_status()
+        raise RuntimeError('HTTP 429: batas permintaan tercapai; sumber dilewati untuk sesi ini.')
+    if response.status_code>=400:
+        raise RuntimeError(f'HTTP {response.status_code} dari {urlparse(url).netloc}: {response.text[:240]}')
     return response
 
 def _clean(value): return BeautifulSoup(value or '', 'html.parser').get_text(' ',strip=True)
