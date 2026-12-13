@@ -28,3 +28,10 @@ Batas teknis
 - Tidak semua domain selalu menyediakan RSS aktif. Endpoint yang dikenal dan auto-discovery dapat gagal jika penerbit mengubah feed, memblokir hosting, atau tidak lagi menyediakan RSS.
 - RSS tidak memiliki standar pagination universal. Hanya rel=next resmi yang dapat diikuti. Tanpa pagination, sistem tidak dapat mengambil arsip yang tidak ditampilkan feed.
 - Target dihitung dari data baru unik yang berhasil disimpan, bukan jumlah item diperiksa. Tidak ada jaminan target besar dapat dipenuhi dari jendela RSS.
+
+
+V8.9.1 IMPORT FIX
+- app.py now loads database.py explicitly from the same directory as app.py.
+- Validates all required database functions and reports the exact missing function.
+- database.py resolves schema.sql relative to its own file path, not the process working directory.
+- No database reset, deletion, scheduler, or background scraping added. RSS-only news behavior is unchanged.

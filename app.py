@@ -1,7 +1,31 @@
 import time, os, hashlib, importlib.util, sys
 from pathlib import Path
 import streamlit as st
-from database import initialize, get_checkpoint, save_batch, create_job, finish_job, get_stats, log_source_event, reset_news_checkpoints_for_manual_run
+
+# Load database.py from the same directory as app.py. This prevents Python
+# from importing a stale/unrelated module named "database" from another path.
+_APP_DIR = Path(__file__).resolve().parent
+_DATABASE_FILE = _APP_DIR / "database.py"
+if not _DATABASE_FILE.is_file():
+    raise ImportError(f"File database.py tidak ditemukan: {_DATABASE_FILE}")
+_DB_SPEC = importlib.util.spec_from_file_location("indodata_local_database", _DATABASE_FILE)
+if _DB_SPEC is None or _DB_SPEC.loader is None:
+    raise ImportError(f"Tidak dapat memuat database lokal: {_DATABASE_FILE}")
+database = importlib.util.module_from_spec(_DB_SPEC)
+sys.modules[_DB_SPEC.name] = database
+_DB_SPEC.loader.exec_module(database)
+_DB_REQUIRED = ("initialize", "get_checkpoint", "save_batch", "create_job", "finish_job", "get_stats", "log_source_event", "reset_news_checkpoints_for_manual_run")
+_DB_MISSING = [name for name in _DB_REQUIRED if not hasattr(database, name)]
+if _DB_MISSING:
+    raise ImportError(f"database.py di {_DATABASE_FILE} tidak lengkap. Fungsi hilang: {', '.join(_DB_MISSING)}")
+initialize = database.initialize
+get_checkpoint = database.get_checkpoint
+save_batch = database.save_batch
+create_job = database.create_job
+finish_job = database.finish_job
+get_stats = database.get_stats
+log_source_event = database.log_source_event
+reset_news_checkpoints_for_manual_run = database.reset_news_checkpoints_for_manual_run
 
 # Load scraper.py explicitly from the same directory as this app. This avoids
 # accidentally importing an unrelated installed package also named "scraper".

@@ -14,7 +14,7 @@ def connect():
 
 def initialize():
     with connect() as conn:
-        with open('schema.sql',encoding='utf-8') as f: conn.execute(f.read())
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'schema.sql'), encoding='utf-8') as f: conn.execute(f.read())
         # Migrate databases created by earlier versions; safe to run repeatedly.
         conn.execute('ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS doi TEXT')
         conn.execute('ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS canonical_url TEXT')
