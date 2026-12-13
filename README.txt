@@ -1,22 +1,38 @@
-INDODATA COLLECTOR V5
+INDODATA COLLECTOR V6
 
-CARA PEMASANGAN
-1. Backup database Neon terlebih dahulu.
-2. Ganti source code aplikasi dengan isi folder ini.
-3. Pertahankan DATABASE_URL yang sudah dipakai. Jangan membuat database baru.
-4. Tambahkan OPENALEX_API_KEY pada Secrets agar OpenAlex dapat melanjutkan cursor lintas halaman. OpenAlex saat ini mensyaratkan API key untuk cursor paging setelah halaman pertama; key gratis tersedia melalui akun OpenAlex.
-5. Opsional: tambahkan CROSSREF_MAILTO berisi email kontak valid agar memakai polite pool Crossref.
-6. Install requirements.txt dan jalankan Streamlit seperti biasa.
-7. Klik tombol Periksa / siapkan database satu kali, lalu tes target 100.
+PENTING: backup Neon sebelum mengganti deployment. V6 tidak menghapus tabel/data lama.
 
-PENTING
-- Tidak ada scheduler, background job, atau pengambilan otomatis. Hanya berjalan saat tombol MULAI ditekan.
-- Data lama dan checkpoint tidak dihapus.
-- RSS adalah feed berita terbaru bergulir, bukan arsip lengkap. V5 membaca ulang feed pada sesi manual berikutnya dan melewatkan item lama melalui anti-duplikat.
-- OpenAlex cursor lama dipertahankan; jangan hapus checkpoint. Masukkan API key agar cursor tersebut dapat diteruskan.
-- Jika sumber gagal, sumber itu dicatat dan dilewati untuk sesi tersebut; sumber lain tetap diproses.
-- Target menghitung hanya data baru unik yang berhasil disimpan. Jika sumber habis/gagal sebelum target, aplikasi melaporkan kekurangannya, tidak mengarang data.
-- Uji sintaks lokal bukan pengganti uji koneksi Neon/API di deployment pengguna.
+FILE:
+- app.py: antarmuka Streamlit; proses hanya berjalan setelah tombol MULAI.
+- scraper.py: adapter OpenAlex, Crossref, ANTARA RSS.
+- database.py: penyimpanan batch, anti-duplikat, checkpoint, migrasi aman.
+- schema.sql: tabel dan indeks.
+- requirements.txt: dependensi.
 
+STREAMLIT SECRETS (format TOML):
+DATABASE_URL = "postgresql://..."
+OPENALEX_API_KEY = "API_KEY_BARU"
+CROSSREF_MAILTO = "email-operator@example.com" # opsional
 
-V5 FIX: timeout dan retry dipersingkat agar sumber gagal tidak menahan sesi terlalu lama; pesan HTTP/koneksi ditampilkan; kegagalan pencatatan log tidak lagi menandai batch yang sudah tersimpan sebagai gagal. Periksa detail kegagalan per sumber di aplikasi.
+KEAMANAN:
+API key OpenAlex yang pernah tampak di screenshot harus dicabut/revoke. Buat key baru dan simpan hanya di Secrets. Jangan tempel key ke source code atau chat.
+
+INSTALASI:
+1. Backup database Neon.
+2. Ganti file aplikasi deployment dengan SELURUH file V6 (jangan campur app.py/database.py/scraper.py antar versi).
+3. Pastikan working directory berisi schema.sql.
+4. Pertahankan DATABASE_URL lama. Tambahkan OPENALEX_API_KEY baru. CROSSREF_MAILTO opsional.
+5. Restart/reboot aplikasi, lalu klik 'Periksa / siapkan database'.
+6. Tes target 100 dahulu. Periksa Detail kegagalan bila ada sumber merah.
+
+PERILAKU:
+- Tidak ada scheduler, background task, atau pengambilan terjadwal.
+- Klik MULAI menjalankan rotasi sumber sampai target data baru tercapai atau semua sumber pada sesi itu gagal/habis.
+- Duplikat DOI/URL/hash dilewati dan tidak dihitung.
+- Checkpoint hanya diperbarui setelah fetch dan penyimpanan berhasil.
+- Sumber gagal dilewati untuk sesi berjalan dan dicoba lagi pada klik MULAI berikutnya.
+- ANTARA RSS adalah feed bergulir, bukan arsip lengkap; data lama dideduplikasi.
+- OpenAlex Sources menghasilkan metadata jurnal, bukan artikel jurnal. OpenAlex Works dan Crossref menghasilkan metadata karya/artikel.
+
+BATASAN:
+V6 belum dapat menjamin 15.000 data baru selalu tersedia. Hasil bergantung pada kuota, akses API, isi feed, checkpoint, dan jumlah rekaman unik yang tersedia. Tes nyata di deployment dan Neon tetap diperlukan.
