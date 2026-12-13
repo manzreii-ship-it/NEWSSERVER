@@ -149,10 +149,8 @@ def fetch_news(domain,cursor,limit):
         try: state=json.loads(cursor) if str(cursor).startswith('{') else {}
         except Exception: state={}
     if state.get('cycle_complete'):
-        state['page_url']=state.get('feed_url')
-        state['offset']=0
-        state['cycle_complete']=False
-        state['status']='scanning'
+        # Permanent terminal cursor: never silently rewind to the first RSS item.
+        return [], json.dumps(state,separators=(',',':')), True
     feed_url=state.get('feed_url') or _feed_cache.get(str(domain)) or _discover_feed(domain)
     _feed_cache[str(domain)]=feed_url
     page_url=state.get('page_url') or feed_url
@@ -213,6 +211,23 @@ def fetch_news(domain,cursor,limit):
                 'saved_count':int(state.get('saved_count') or 0),'cycle_complete':done,
                 'visited_pages':[] if done else visited_pages,'last_page_scanned':len(selected)}
     return out,json.dumps(next_state,separators=(',',':')),done
+
+def benchmark_news_sources():
+    """Probe publisher RSS candidates and return valid feeds ordered by latency."""
+    import time
+    results=[]
+    for name,domain in NEWS_SOURCES:
+        started=time.monotonic()
+        try:
+            feed_url=_discover_feed(domain)
+            response=_get(feed_url)
+            parsed=feedparser.parse(response.content)
+            if not parsed.entries:
+                raise RuntimeError('Feed valid tetapi tidak memiliki item yang terlihat')
+            results.append({'name':name,'domain':domain,'feed_url':feed_url,'latency_ms':round((time.monotonic()-started)*1000),'items':len(parsed.entries),'valid':True,'error':''})
+        except Exception as exc:
+            results.append({'name':name,'domain':domain,'feed_url':'','latency_ms':round((time.monotonic()-started)*1000),'items':0,'valid':False,'error':str(exc)[:240]})
+    return sorted(results,key=lambda x:(not x['valid'],x['latency_ms']))
 
 def fetch_openalex(adapter,cursor,limit):
     key=os.getenv('OPENALEX_API_KEY','').strip().strip('"').strip("'")

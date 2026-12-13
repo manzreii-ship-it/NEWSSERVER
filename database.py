@@ -16,6 +16,7 @@ def initialize():
     with connect() as conn:
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'schema.sql'), encoding='utf-8') as f: conn.execute(f.read())
         # Migrate databases created by earlier versions; safe to run repeatedly.
+        conn.execute('''CREATE TABLE IF NOT EXISTS news_rss_selection (singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK(singleton), source_name TEXT NOT NULL, domain TEXT NOT NULL, feed_url TEXT NOT NULL, latency_ms INTEGER NOT NULL DEFAULT 0, selected_at TIMESTAMPTZ NOT NULL DEFAULT NOW())''')
         conn.execute('ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS doi TEXT')
         conn.execute('ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS canonical_url TEXT')
         conn.execute('ALTER TABLE collected_data ADD COLUMN IF NOT EXISTS rss_guid TEXT')
@@ -68,30 +69,17 @@ def get_checkpoint(source,category,keyword=''):
     return (r['last_batch'],r['last_cursor']) if r else (0,None)
 
 
-def reset_news_checkpoints_for_manual_run():
-    """Start every manual RSS session at page one while retaining permanent metadata."""
-    import json
+def get_news_rss_selection():
     with connect() as c:
-        rows=c.execute("SELECT source,last_cursor FROM scraping_checkpoints WHERE category='news'").fetchall()
-        for row in rows:
-            raw=row['last_cursor']
-            if not raw or raw=='DONE':
-                c.execute("UPDATE scraping_checkpoints SET last_cursor=NULL,updated_at=NOW() WHERE source=%s AND category='news' AND keyword=''",(row['source'],))
-                continue
-            try:
-                state=json.loads(raw)
-                if not isinstance(state,dict): continue
-                state['page_url']=state.get('feed_url') or state.get('page_url')
-                state['offset']=0
-                state['visited_pages']=[]
-                state['cycle_complete']=False
-                state['status']='scanning'
-                c.execute("UPDATE scraping_checkpoints SET last_cursor=%s,updated_at=NOW() WHERE source=%s AND category='news' AND keyword=''",
-                          (json.dumps(state,separators=(',',':')),row['source']))
-            except Exception:
-                # Legacy opaque cursors cannot safely be interpreted; reset only the cursor,
-                # never collected records or the checkpoint row itself.
-                c.execute("UPDATE scraping_checkpoints SET last_cursor=NULL,updated_at=NOW() WHERE source=%s AND category='news' AND keyword=''",(row['source'],))
+        return c.execute('SELECT source_name,domain,feed_url,latency_ms,selected_at FROM news_rss_selection WHERE singleton=TRUE').fetchone()
+
+def save_news_rss_selection(source_name,domain,feed_url,latency_ms):
+    with connect() as c:
+        c.execute("""INSERT INTO news_rss_selection(singleton,source_name,domain,feed_url,latency_ms,selected_at)
+          VALUES(TRUE,%s,%s,%s,%s,NOW()) ON CONFLICT(singleton) DO UPDATE SET
+          source_name=EXCLUDED.source_name,domain=EXCLUDED.domain,feed_url=EXCLUDED.feed_url,
+          latency_ms=EXCLUDED.latency_ms,selected_at=NOW()""",(source_name,domain,feed_url,int(latency_ms)))
+
 
 def create_job(target):
     with connect() as c: return c.execute("INSERT INTO scraping_jobs(target,status) VALUES(%s,'RUNNING') RETURNING id",(int(target),)).fetchone()['id']

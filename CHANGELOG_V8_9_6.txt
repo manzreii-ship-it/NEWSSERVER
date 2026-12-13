@@ -1,0 +1,21 @@
+INDODATA COLLECTOR V8.9.6 — SINGLE RSS + FAST BATCH + PERMANENT CURSOR
+
+NEWS changes:
+- First manually started run benchmarks the configured 18 publisher RSS feeds.
+- Chooses the fastest valid feed that contains at least one visible item.
+- Persists the selected publisher, exact feed URL, and latency in Neon table news_rss_selection.
+- Subsequent runs use only the persisted selected feed; no 18-source rotation.
+- Removes the manual-run cursor reset behavior.
+- A completed RSS scan is now a permanent terminal cursor. It is not silently rewound to offset/page one.
+- Continues only through real feed offsets and publisher rel=next links. When pagination is absent/exhausted, reports feed boundary rather than pretending to have more pages.
+- Existing collected records, database tables, journal adapter, and scientific article adapters are preserved.
+- Manual start remains required; no scheduler/background task added.
+
+Operational note:
+- The fastest feed is selected based on request latency and valid parsed entries, not historical archive depth.
+- RSS feeds commonly expose only a recent window. The system cannot guarantee a target of 1,000 new items if the selected publisher does not expose enough unique items or true pagination.
+- Neon schema migration creates only the additive news_rss_selection table. No existing data is deleted.
+
+Validation:
+- Python syntax compilation passed for app.py, database.py, scraper.py.
+- Live Neon migration and live RSS benchmark require deployment with the user's DATABASE_URL and network access.

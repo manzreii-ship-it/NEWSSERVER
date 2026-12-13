@@ -25,7 +25,7 @@ if _DB_SPEC is None or _DB_SPEC.loader is None:
 database = importlib.util.module_from_spec(_DB_SPEC)
 sys.modules[_DB_SPEC.name] = database
 _DB_SPEC.loader.exec_module(database)
-_DB_REQUIRED = ("initialize", "get_checkpoint", "save_batch", "create_job", "finish_job", "get_stats", "log_source_event", "reset_news_checkpoints_for_manual_run", "filter_known_news_records")
+_DB_REQUIRED = ("initialize", "get_checkpoint", "save_batch", "create_job", "finish_job", "get_stats", "log_source_event", "filter_known_news_records", "get_news_rss_selection", "save_news_rss_selection")
 _DB_MISSING = [name for name in _DB_REQUIRED if not hasattr(database, name)]
 if _DB_MISSING:
     raise ImportError(f"database.py di {_DATABASE_FILE} tidak lengkap. Fungsi hilang: {', '.join(_DB_MISSING)}")
@@ -36,7 +36,8 @@ create_job = database.create_job
 finish_job = database.finish_job
 get_stats = database.get_stats
 log_source_event = database.log_source_event
-reset_news_checkpoints_for_manual_run = database.reset_news_checkpoints_for_manual_run
+get_news_rss_selection = database.get_news_rss_selection
+save_news_rss_selection = database.save_news_rss_selection
 filter_known_news_records = database.filter_known_news_records
 
 # Load scraper.py explicitly from the same directory as this app. This avoids
@@ -51,12 +52,13 @@ if _spec is None or _spec.loader is None:
 scraper = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = scraper
 _spec.loader.exec_module(scraper)
-for _required in ("source_plan", "fetch_page", "NEWS_SOURCES"):
+for _required in ("source_plan", "fetch_page", "NEWS_SOURCES", "benchmark_news_sources"):
     if not hasattr(scraper, _required):
         raise ImportError(f"scraper.py yang dimuat dari {_SCRAPER_FILE} tidak memiliki fungsi/variabel {_required}. Pastikan file app.py dan scraper.py berasal dari rilis yang sama.")
 source_plan = scraper.source_plan
 fetch_page = scraper.fetch_page
 NEWS_SOURCES = scraper.NEWS_SOURCES
+benchmark_news_sources = scraper.benchmark_news_sources
 
 st.set_page_config(page_title='IndoData Collector V8.9.5 RSS URL Identity Fix', page_icon='📥', layout='wide')
 st.title('📥 IndoData Collector V8.9.5 — RSS New-Only Identity Fix')
@@ -93,7 +95,7 @@ with st.sidebar:
 st.subheader(f'📰 Daftar sumber berita Indonesia ({len(news_plan)} domain)')
 st.caption(f'Build aktif: {_build}. Jumlah feed di bawah berasal dari modul runtime yang benar-benar diimpor.')
 st.caption('NEWS hanya memakai RSS/Atom milik penerbit. Feed dicari melalui endpoint yang dikenal dan RSS auto-discovery dari homepage. Tidak ada GDELT, Google News, Bing News, atau API pencarian berita.')
-st.caption('RSS tidak memiliki pagination universal. Sistem mengikuti rel=next jika disediakan penerbit; jika tidak, batas feed yang terlihat dicatat dan feed diperiksa lagi pada sesi manual berikutnya.')
+st.caption('Saat pengambilan manual pertama, 18 RSS diuji dan satu RSS valid tercepat disimpan di Neon. Sesi berikutnya memakai RSS terpilih itu saja. Cursor tidak di-reset; hanya pagination rel=next/offset feed nyata yang diikuti. Jika penerbit tidak menyediakan halaman berikutnya, sistem berhenti pada batas feed dan melaporkannya.')
 source_rows = [{'No.': i + 1, 'Penerbit / Domain': name, 'Feed': 'RSS/Atom publisher feed + auto-discovery', 'Kategori': 'news'} for i, (_, name, _, url) in enumerate(news_plan)]
 st.dataframe(source_rows, use_container_width=True, hide_index=True)
 
@@ -117,7 +119,24 @@ if st.button('🚀 MULAI PENGAMBILAN', type='primary', use_container_width=True)
     table = st.empty()
     try:
         initialize()
-        reset_news_checkpoints_for_manual_run()
+        # Benchmark once, then persist the fastest valid publisher RSS in Neon.
+        selected = get_news_rss_selection()
+        if not selected:
+            with st.spinner('Menguji kecepatan 18 RSS penerbit; memilih satu feed valid tercepat...'):
+                ranked = benchmark_news_sources()
+            winners = [x for x in ranked if x['valid']]
+            if not winners:
+                raise RuntimeError('Tidak ada RSS penerbit yang valid. Tidak ada sumber berita yang dijalankan.')
+            winner = winners[0]
+            save_news_rss_selection(winner['name'],winner['domain'],winner['feed_url'],winner['latency_ms'])
+            selected = get_news_rss_selection()
+            st.success(f"RSS terpilih: {winner['name']} — {winner['latency_ms']} ms, {winner['items']} item terlihat. Pilihan disimpan permanen di Neon.")
+            st.dataframe(ranked,use_container_width=True,hide_index=True)
+        # Keep journal/article adapters intact; replace the 18-news-source rotation
+        # with exactly one persisted publisher feed.
+        plan = [x for x in plan if x[0] != 'news'] + [('news','News RSS — '+selected['source_name'],'rss',selected['feed_url'])]
+        keys = [(c, s) for c, s, _, _ in plan]
+        statuses = {(c, s): {'Kategori': c, 'Sumber': s, 'Feed URL': '', 'Posisi Feed': '', 'Terakhir diperiksa': '', 'Status': 'Menunggu', 'Diperiksa': 0, 'Baru': 0, 'Duplikat': 0, 'Detik': 0.0, 'Keterangan': ''} for c, s, _, _ in plan}
         job = create_job(target)
         while total < target and len(exhausted | deferred) < len(keys):
             did = False
